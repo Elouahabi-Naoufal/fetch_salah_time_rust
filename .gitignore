@@ -6,3 +6,4 @@ SalahTimes-Setup.exe
 # Added by cargo
 
 /target
+dist/

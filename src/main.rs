@@ -2,6 +2,7 @@ mod app;
 mod config;
 mod constants;
 mod database;
+mod design;
 mod dialogs;
 mod notify;
 mod translations;
@@ -47,8 +48,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Salah Times")
-            .with_inner_size([480.0, 780.0])
-            .with_min_inner_size([420.0, 640.0])
+            .with_inner_size([1120.0, 800.0])
+            .with_min_inner_size([540.0, 500.0])
             .with_app_id("salah-times"),
         ..Default::default()
     };

@@ -5,7 +5,8 @@ use serde_json::Value;
 use crate::constants::City;
 
 static TRANSLATIONS: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("translations.json")).expect("translations.json must be valid JSON")
+    serde_json::from_str(include_str!("translations.json"))
+        .expect("translations.json must be valid JSON")
 });
 
 fn lang_value(lang: &str) -> Option<&'static Value> {
@@ -45,6 +46,10 @@ pub fn tr_month(lang: &str, index: usize) -> String {
 
 pub fn tr_day(lang: &str, index: usize) -> String {
     tr_array_item(lang, "days", index)
+}
+
+pub fn tr_day_short(lang: &str, index: usize) -> String {
+    tr_array_item(lang, "days_short", index)
 }
 
 pub fn tr_city(city: &City, lang: &str) -> String {

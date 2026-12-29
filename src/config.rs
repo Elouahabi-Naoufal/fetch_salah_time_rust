@@ -33,6 +33,10 @@ pub struct Settings {
     pub city: String,
     #[serde(default = "default_language")]
     pub language: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
 }
 
 fn default_city() -> String {
@@ -43,11 +47,17 @@ fn default_language() -> String {
     "en".to_string()
 }
 
+fn default_theme() -> String {
+    "light".to_string()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             city: default_city(),
             language: default_language(),
+            theme: default_theme(),
+            sidebar_collapsed: false,
         }
     }
 }

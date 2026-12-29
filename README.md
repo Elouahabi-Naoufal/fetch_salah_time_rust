@@ -1,18 +1,21 @@
 # Salah Times (Rust)
 
-A native Rust port of the PyQt5 **fetch_salah_time** desktop application for Morocco prayer times, built with `eframe`/`egui`.
+A native Rust port of the PyQt5 **fetch_salah_time** desktop application for prayer times, built with `eframe`/`egui` and tuned as a polished everyday companion.
 
-## Features
+## Highlights
 
-- **Prayer times scrape & cache** — scrapes yabiladi.com prayer tables for all 419 cities and stores monthly schedules in SQLite at `~/.salah_times/salah.db`.
+- **Modern, calm design** — warm ivory, emerald and gold light theme plus a matching dark theme, bundled Noto Sans / Noto Arabic / Noto Kufi Arabic fonts and a subset of Material Symbols icons.
+- **Responsive window** — shrinks down to a compact 540×500 layout; prayer cards reflow into a grid, cards stack, tables scroll, modals adapt to the viewport, and the sidebar auto-collapses into an icon rail on narrow windows. The sidebar can also be collapsed manually from its toggle and remembers the choice.
+- **Correct Arabic typography** — proper Unicode bidi layout for mixed Arabic text and digits, plus RTL-aware manual text painting everywhere in the UI.
+- **Live dashboard** — greeting and Gregorian/Hijri date header, next-prayer hero card with progress ring/countdown/Iqama reminder, five prayer cards, Iqama times and offline data status cards.
+- **Prayer times scrape & cache** — scrapes yabiladi.com prayer tables and stores monthly schedules in SQLite at `~/.salah_times/salah.db`.
 - **Offline-first** — today's prayer times load instantly from the local cache; a full database refresh is offered when 30 days have passed.
-- **Live dashboard** — current time, Gregorian date, Hijri date (Aladhan API with approximate fallback), current prayer highlight, next-prayer countdown, and Iqama countdown.
-- **City picker** — country-first two-step picker with accent-tolerant search in English, Arabic, and French; 38 countries, 419 cities.
-- **Multilingual UI** — English, العربية, Français, including Noto Sans Arabic font bundled for Arabic rendering.
-- **Views** — Monthly Calendar, Weekly Schedule, and Multi-City Timezone comparison.
+- **City picker** — country-first two-step picker with accent-tolerant search in English, Arabic, and French; covers Morocco, Europe, and many cities worldwide.
+- **Multilingual UI** — English, العربية, Français, with first-run language selection in the welcome modal.
+- **Views** — Today, Monthly Calendar, Weekly Schedule, and Multi-City Timezone comparison.
 - **Settings** — language, default city, Iqama delays per prayer (0–60 min), per-prayer notification toggles and repeat counts, sound, snooze, and notification interval.
 - **Notifications** — desktop notifications via `notify-send` with `paplay` alarm sound, including repeated reminders.
-- **System tray** — StatusNotifierItem tray icon (`ksni`) showing current city, prayer schedule, next prayer, countdown, and Iqama; click/Show restores the window, refresh reloads prayer times, and closing the window hides it to the tray.
+- **Smart system tray** — StatusNotifierItem tray icon (`ksni`) whose title/tooltip shows the next prayer and time left (e.g. `🕌 Fajr · 02:15:00 left`). While the Adhan has been called but the Iqama has not arrived yet, it shows the current prayer's Iqama time and countdown instead (`🕌 Maghrib · Iqama 17:33 · 00:05:12 left`); once Iqama has passed it returns to the next prayer. Click/Show restores the window, refresh reloads prayer times, and closing the window hides it to the tray.
 - **Single-instance lock** — `~/.salah_times/app.lock` prevents multiple running copies.
 
 ## Build & Run
@@ -30,6 +33,17 @@ For development:
 cargo run
 ```
 
+### AppImage
+
+The repository includes `assets/salah-times.svg` (the same icon as the classic Salah Times AppImage) and a reproducible `build_appimage.sh` script:
+
+```bash
+./build_appimage.sh
+# produces dist/SalahTimes-x86_64.AppImage
+```
+
+The script builds the release binary, creates the AppDir with the same icon/desktop metadata, and packages a portable AppImage using `appimagetool` (or `appimagetool-x86_64.AppImage` if present).
+
 ## Configuration & Data
 
 All runtime data lives alongside the original Python app's files:
@@ -37,7 +51,7 @@ All runtime data lives alongside the original Python app's files:
 | Path | Purpose |
 | --- | --- |
 | `~/.salah_times/salah.db` | SQLite cache of prayer times per city |
-| `~/.salah_times/config/app_config.json` | Selected city and language |
+| `~/.salah_times/config/app_config.json` | Selected city, language, theme, and sidebar state |
 | `~/.salah_times/config/iqama_times.json` | Iqama delays in minutes |
 | `~/.salah_times/config/notifications.json` | Notification preferences |
 | `~/.salah_times/config/day_counter.json` | Days since last database refresh |
@@ -45,19 +59,22 @@ All runtime data lives alongside the original Python app's files:
 
 ## Project Layout
 
-- `src/main.rs` — application entry point and single-instance lock
-- `src/app.rs` — eframe app state, background workers, dashboard UI, tray updates
+- `src/main.rs` — application entry point, window sizing, and single-instance lock
+- `src/app.rs` — eframe app state, background workers, responsive dashboard, pages, tray updates
+- `src/design.rs` — palettes, bundled fonts, icons, bidi text layout, styled widgets
 - `src/database.rs` — SQLite queries, yabiladi scraper, bulk city update
 - `src/config.rs` — JSON config, Iqama, day counter, notification settings
 - `src/constants.rs` — generated city, slug, and country data from the original app
 - `src/translations.rs` + `src/translations.json` — multilingual strings
-- `src/dialogs.rs` — settings and welcome/city-picker windows
-- `src/views.rs` — monthly, weekly, and timezone windows
+- `src/dialogs.rs` — responsive settings, welcome, city-picker, confirm and info modals
+- `src/views.rs` — responsive monthly, weekly, and timezone comparison pages
 - `src/notify.rs` — desktop notification and sound helpers
 - `src/tray.rs` — StatusNotifierItem tray implementation
 - `src/types.rs` — prayer time model and time parsing helpers
+- `assets/` — bundled Noto Sans/Noto Arabic/Noto Kufi Arabic fonts, Material Symbols subset, and AppImage icon
+- `build_appimage.sh` — release + AppImage packaging script
 
 ## Notes
 
-- City/country metadata and translations were generated from the original Python version's `app/constants.py`, preserving all 419 city entries and their yabiladi slugs/IDs.
+- City/country metadata and translations were generated from the original Python version's `app/constants.py`, preserving all city entries and their yabiladi slugs/IDs.
 - The original Python project remains untouched at `../fetch_salah_time`.

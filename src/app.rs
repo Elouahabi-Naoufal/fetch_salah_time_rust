@@ -1,23 +1,29 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, Timelike};
-use eframe::egui::{self, Color32, Frame, Margin, RichText, ScrollArea};
+use eframe::egui::{
+    self, Align, Align2, Color32, CursorIcon, Frame, Layout, Margin, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder,
+};
 use serde_json::Value;
 
 use crate::config::{
-    self, default_iqama, ensure_iqama_config, load_notifications, load_settings, save_iqama,
-    save_notifications, save_settings, NotificationSettings, Settings,
+    self, NotificationSettings, Settings, default_iqama, ensure_iqama_config, load_notifications,
+    load_settings, save_iqama, save_notifications, save_settings,
 };
-use crate::constants::find_city;
+use crate::constants::{find_city, tr_country};
 use crate::database::{
-    check_internet, get_db_info, get_today_prayer_times, update_all_cities,
+    DbInfo, check_internet, get_db_info, get_today_prayer_times, update_all_cities,
 };
-use crate::dialogs::{
-    self, CityPicker, SettingsAction, SettingsState, PRAYERS, PRAYER_ICONS,
+use crate::design::ic;
+use crate::design::{
+    self, Pal, Weight, badge, font, icon_badge, icon_font, icon_rich, paint_text, rich, with_alpha,
+    wrapped_galley,
 };
+use crate::dialogs::{self, CityPicker, PRAYER_ICONS, PRAYERS, SettingsAction, SettingsState};
 use crate::notify;
 use crate::translations::{tr, tr_city, tr_day, tr_month, tr_prayer};
 use crate::tray::{SalahTray, TrayCommand, TraySnapshot};
@@ -25,11 +31,13 @@ use crate::types::PrayerTimes;
 use crate::views::{self, MonthlyState, TimezoneState, WeeklyState};
 use ksni::blocking::{Handle as TrayHandle, TrayMethods as _};
 
-const GOLD: Color32 = Color32::from_rgb(255, 215, 0);
-const WHITE: Color32 = Color32::WHITE;
-const DARK_GREEN: Color32 = Color32::from_rgb(45, 90, 39);
-const MID_GREEN: Color32 = Color32::from_rgb(74, 124, 89);
-const LIGHT_BG: Color32 = Color32::from_rgb(240, 250, 240);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    Today,
+    Monthly,
+    Weekly,
+    World,
+}
 
 #[derive(Clone, Debug)]
 pub struct HijriInfo {
@@ -46,12 +54,32 @@ enum HijriState {
     Approx(i64),
 }
 
+#[derive(Clone)]
+struct InfoModal {
+    icon: &'static str,
+    title: String,
+    body: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PrayerProgress {
+    next: &'static str,
+    next_min: i32,
+    prev: &'static str,
+    prev_min: i32,
+    remaining_secs: i64,
+    fraction: f32,
+}
+
 pub enum WorkerMsg {
     Loaded(PrayerTimes),
     LoadError(String),
     DbRefreshNeeded,
     DbProgress(usize, usize),
-    DbDone { offline: bool, error: Option<String> },
+    DbDone {
+        offline: bool,
+        error: Option<String>,
+    },
     Hijri(Option<HijriInfo>),
 }
 
@@ -82,6 +110,8 @@ impl NotificationTracker {
 
 pub struct SalahApp {
     settings: Settings,
+    pal: Pal,
+    view: View,
     iqama: HashMap<String, i64>,
     notifications: NotificationSettings,
     prayer_times: Option<PrayerTimes>,
@@ -99,35 +129,38 @@ pub struct SalahApp {
     settings_state: Option<SettingsState>,
     show_welcome: bool,
     welcome_picker: CityPicker,
-    show_monthly: bool,
+    show_city_modal: bool,
+    city_picker_modal: CityPicker,
+    show_world_city_modal: bool,
+    world_city_picker: CityPicker,
     monthly_state: Option<MonthlyState>,
-    show_weekly: bool,
     weekly_state: Option<WeeklyState>,
-    show_timezone: bool,
     timezone_state: Option<TimezoneState>,
-    info_modal: Option<(String, String)>,
+    info_modal: Option<InfoModal>,
+    db_info: DbInfo,
+    db_day_counter: u32,
     tracker: NotificationTracker,
     last_day: String,
     tray_handle: Option<TrayHandle<SalahTray>>,
     tray_rx: Receiver<TrayCommand>,
-    last_tray_update: std::time::Instant,
+    last_tray_update: Instant,
     quitting: bool,
 }
 
 impl SalahApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
-        setup_fonts(ctx);
-        ctx.set_visuals(egui::Visuals::light());
-        ctx.all_styles_mut(|style| {
-            style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-            style.spacing.button_padding = egui::vec2(10.0, 6.0);
-        });
+        design::setup_fonts(ctx);
 
         let config_exists = config::config_exists();
         let settings = load_settings();
+        let pal = Pal::from_theme(&settings.theme);
+        design::apply_style(ctx, &pal);
+
         let iqama = ensure_iqama_config();
         let notifications = load_notifications();
+        let db_info = get_db_info();
+        let db_day_counter = config::get_day_counter();
         let (tx, rx) = channel();
         let (tray_tx, tray_rx) = channel();
         let tray = SalahTray::new(tray_tx);
@@ -135,7 +168,12 @@ impl SalahApp {
 
         let mut app = Self {
             welcome_picker: CityPicker::new(&settings.city),
+            city_picker_modal: CityPicker::new(&settings.city),
+            show_world_city_modal: false,
+            world_city_picker: CityPicker::new(""),
             settings,
+            pal,
+            view: View::Today,
             iqama,
             notifications,
             prayer_times: None,
@@ -152,18 +190,18 @@ impl SalahApp {
             show_settings: false,
             settings_state: None,
             show_welcome: !config_exists,
-            show_monthly: false,
+            show_city_modal: false,
             monthly_state: None,
-            show_weekly: false,
             weekly_state: None,
-            show_timezone: false,
             timezone_state: None,
             info_modal: None,
+            db_info,
+            db_day_counter,
             tracker: NotificationTracker::new(),
             last_day: Local::now().format("%d/%m/%Y").to_string(),
             tray_handle,
             tray_rx,
-            last_tray_update: std::time::Instant::now(),
+            last_tray_update: Instant::now(),
             quitting: false,
         };
         app.load_prayer_times(ctx);
@@ -173,6 +211,23 @@ impl SalahApp {
 
     fn today_key() -> String {
         Local::now().format("%d/%m").to_string()
+    }
+
+    fn refresh_db_snapshot(&mut self) {
+        self.db_info = get_db_info();
+        self.db_day_counter = config::get_day_counter();
+    }
+
+    fn toggle_theme(&mut self, ctx: &egui::Context) {
+        self.settings.theme = if self.settings.theme == "dark" {
+            "light".to_string()
+        } else {
+            "dark".to_string()
+        };
+        save_settings(&self.settings);
+        self.pal = Pal::from_theme(&self.settings.theme);
+        design::apply_style(ctx, &self.pal);
+        ctx.request_repaint();
     }
 
     fn load_prayer_times(&mut self, ctx: &egui::Context) {
@@ -281,6 +336,7 @@ impl SalahApp {
                     self.error_message = None;
                     self.prayer_times = Some(pt);
                     self.tracker.reset(Self::today_key());
+                    self.refresh_db_snapshot();
                 }
                 WorkerMsg::LoadError(e) => {
                     self.loading = false;
@@ -295,17 +351,27 @@ impl SalahApp {
                 WorkerMsg::DbDone { offline, error } => {
                     self.refreshing_db = false;
                     self.db_progress = None;
+                    self.refresh_db_snapshot();
                     if offline {
-                        let info = get_db_info();
+                        let info = self.db_info.clone();
                         let lang = self.settings.language.clone();
                         let body = tr(&lang, "no_internet_msg")
                             .replacen("{}", &info.cities.to_string(), 1)
                             .replacen("{}", &info.first_date, 1)
                             .replacen("{}", &info.last_date, 1);
-                        self.info_modal = Some((tr(&lang, "no_internet_title"), body));
+                        self.info_modal = Some(InfoModal {
+                            icon: ic::CLOUD_OFF,
+                            title: tr(&lang, "no_internet_title"),
+                            body,
+                        });
                     } else if let Some(e) = error {
-                        self.info_modal = Some(("Database Update".to_string(), e));
+                        self.info_modal = Some(InfoModal {
+                            icon: ic::WARNING,
+                            title: "Database update".to_string(),
+                            body: e,
+                        });
                     } else {
+                        self.loading = false;
                         self.load_prayer_times(ctx);
                     }
                 }
@@ -327,10 +393,10 @@ impl SalahApp {
     fn next_prayer(&self) -> Option<&'static str> {
         let pt = self.prayer_times.as_ref()?;
         let now = Local::now();
-        let now_min = now.hour() as i32 * 60 + now.minute() as i32;
+        let now_secs = now.num_seconds_from_midnight() as i64;
         for prayer in PRAYERS {
             if let Some(t) = pt.minutes(prayer) {
-                if t > now_min {
+                if (t as i64) * 60 > now_secs {
                     return Some(prayer);
                 }
             }
@@ -362,61 +428,109 @@ impl SalahApp {
         None
     }
 
-    fn countdown_to_next(&self) -> String {
-        let Some(prayer) = self.next_prayer() else {
-            return "00:00:00".to_string();
-        };
-        let Some(pt) = self.prayer_times.as_ref() else {
-            return "00:00:00".to_string();
-        };
-        let Some(prayer_min) = pt.minutes(prayer) else {
-            return "00:00:00".to_string();
-        };
+    fn next_progress(&self) -> Option<PrayerProgress> {
+        let pt = self.prayer_times.as_ref()?;
         let now = Local::now();
         let now_secs = now.num_seconds_from_midnight() as i64;
-        let mut remaining = prayer_min as i64 * 60 - now_secs;
-        if remaining <= 0 {
-            remaining += 86400;
+
+        let mut chosen: Option<(usize, i64)> = None;
+        for (i, prayer) in PRAYERS.iter().enumerate() {
+            if let Some(m) = pt.minutes(prayer) {
+                let next_abs = m as i64 * 60;
+                if next_abs > now_secs {
+                    chosen = Some((i, next_abs));
+                    break;
+                }
+            }
         }
-        format_hms(remaining)
+        let (next_idx, next_abs) = match chosen {
+            Some(v) => v,
+            None => {
+                let m = pt.minutes("Fajr")?;
+                (0, m as i64 * 60 + 86_400)
+            }
+        };
+        let next = PRAYERS[next_idx];
+        let next_min = pt.minutes(next)?;
+        let prev_idx = if next_idx == 0 {
+            PRAYERS.len() - 1
+        } else {
+            next_idx - 1
+        };
+        let prev = PRAYERS[prev_idx];
+        let prev_min = pt.minutes(prev)?;
+        let mut prev_abs = prev_min as i64 * 60 + (next_abs / 86_400) * 86_400;
+        while prev_abs >= next_abs {
+            prev_abs -= 86_400;
+        }
+        let total = (next_abs - prev_abs).max(60);
+        let remaining = (next_abs - now_secs).max(0);
+        let elapsed = (now_secs - prev_abs).max(0);
+        let fraction = (elapsed as f32 / total as f32).clamp(0.0, 1.0);
+        Some(PrayerProgress {
+            next,
+            next_min,
+            prev,
+            prev_min,
+            remaining_secs: remaining,
+            fraction,
+        })
+    }
+
+    fn countdown_to_next(&self) -> String {
+        self.next_progress()
+            .map(|p| format_hms(p.remaining_secs))
+            .unwrap_or_else(|| "00:00:00".to_string())
+    }
+
+    fn iqama_delay(&self, prayer: &str) -> i64 {
+        self.iqama
+            .get(prayer)
+            .copied()
+            .unwrap_or_else(|| default_iqama().get(prayer).copied().unwrap_or(15))
+    }
+
+    fn iqama_minutes(&self, prayer: &str) -> Option<i32> {
+        let pt = self.prayer_times.as_ref()?;
+        let m = pt.minutes(prayer)?;
+        Some((m + self.iqama_delay(prayer) as i32).rem_euclid(24 * 60))
+    }
+
+    /// While the Adhan of the current prayer has been called but its Iqama has
+    /// not arrived yet, returns `(prayer, iqama clock minutes, seconds left)`.
+    fn iqama_active(&self) -> Option<(&'static str, i32, i64)> {
+        let pt = self.prayer_times.as_ref()?;
+        let current = self.current_prayer()?;
+        let prayer_min = pt.minutes(current)?;
+        let delay = self.iqama_delay(current);
+        let iqama_secs = (prayer_min as i64 + delay) * 60;
+        let now_secs = Local::now().num_seconds_from_midnight() as i64;
+        let adhan_secs = prayer_min as i64 * 60;
+        if now_secs >= adhan_secs && now_secs < iqama_secs {
+            Some((
+                current,
+                (prayer_min + delay as i32).rem_euclid(24 * 60),
+                iqama_secs - now_secs,
+            ))
+        } else {
+            None
+        }
     }
 
     fn iqama_text(&self, lang: &str) -> String {
-        let Some(pt) = self.prayer_times.as_ref() else {
+        let Some((current, _, remaining)) = self.iqama_active() else {
             return String::new();
         };
-        let Some(current) = self.current_prayer() else {
-            return String::new();
-        };
-        let Some(prayer_min) = pt.minutes(current) else {
-            return String::new();
-        };
-        let delay = self
-            .iqama
-            .get(current)
-            .copied()
-            .unwrap_or_else(|| default_iqama().get(current).copied().unwrap_or(15));
-        let now = Local::now();
-        let now_min = now.hour() as i32 * 60 + now.minute() as i32;
         let name = tr_prayer(lang, current);
-        if now_min >= prayer_min && now_min < prayer_min + delay as i32 {
-            let now_secs = now.num_seconds_from_midnight() as i64;
-            let iqama_secs = (prayer_min as i64 + delay) * 60;
-            let remaining = (iqama_secs - now_secs).max(0);
-            let h = remaining / 3600;
-            let m = (remaining % 3600) / 60;
-            let s = remaining % 60;
-            let template = tr(lang, "iqama_time");
-            template
-                .replacen("{}", &name, 1)
-                .replacen("{:02d}", &format!("{h:02}"), 1)
-                .replacen("{:02d}", &format!("{m:02}"), 1)
-                .replacen("{:02d}", &format!("{s:02}"), 1)
-        } else if now_min >= prayer_min + delay as i32 {
-            tr(lang, "iqama_passed").replacen("{}", &name, 1)
-        } else {
-            String::new()
-        }
+        let h = remaining / 3600;
+        let m = (remaining % 3600) / 60;
+        let s = remaining % 60;
+        let template = tr(lang, "iqama_time");
+        template
+            .replacen("{}", &name, 1)
+            .replacen("{:02d}", &format!("{h:02}"), 1)
+            .replacen("{:02d}", &format!("{m:02}"), 1)
+            .replacen("{:02d}", &format!("{s:02}"), 1)
     }
 
     fn hijri_text(&self, lang: &str) -> String {
@@ -429,7 +543,9 @@ impl SalahApp {
                     format!("{} {} {} AH", info.day, info.month_en, info.year)
                 }
             }
-            HijriState::Approx(year) => tr(lang, "hijri_approx").replacen("{}", &year.to_string(), 1),
+            HijriState::Approx(year) => {
+                tr(lang, "hijri_approx").replacen("{}", &year.to_string(), 1)
+            }
         }
     }
 
@@ -437,7 +553,34 @@ impl SalahApp {
         let now = Local::now();
         let day = tr_day(lang, now.weekday().num_days_from_monday() as usize);
         let month = tr_month(lang, now.month0() as usize);
-        format!("{}, {} {}, {}", day, month, now.day(), now.year())
+        match lang {
+            "ar" => format!("{}، {} {} {}", day, now.day(), month, now.year()),
+            "fr" => format!("{} {} {} {}", day, now.day(), month, now.year()),
+            _ => format!("{}, {} {}, {}", day, month, now.day(), now.year()),
+        }
+    }
+
+    fn greeting(&self, lang: &str) -> String {
+        let hour = Local::now().hour();
+        if hour < 12 {
+            tr(lang, "greeting_morning")
+        } else if hour < 17 {
+            tr(lang, "greeting_afternoon")
+        } else {
+            tr(lang, "greeting_evening")
+        }
+    }
+
+    fn city_label(&self, lang: &str) -> String {
+        find_city(&self.settings.city)
+            .map(|c| tr_city(c, lang))
+            .unwrap_or_else(|| self.settings.city.clone())
+    }
+
+    fn country_label(&self, lang: &str) -> String {
+        find_city(&self.settings.city)
+            .map(|c| tr_country(c.country, lang))
+            .unwrap_or_default()
     }
 
     fn check_notifications(&mut self) {
@@ -461,7 +604,7 @@ impl SalahApp {
             };
             let max_repeats = notif.repeat_count.max(1);
             let interval = self.notifications.notification_interval.max(1);
-            let delay = self.iqama.get(prayer).copied().unwrap_or(15);
+            let delay = self.iqama_delay(prayer);
             let iqama_minutes = (pmin as i64 + delay) % (24 * 60);
             let iqama_time = format!("{:02}:{:02}", iqama_minutes / 60, iqama_minutes % 60);
 
@@ -487,10 +630,17 @@ impl SalahApp {
                 if elapsed <= interval * (max_repeats - 1) && elapsed % interval == 0 {
                     let target = 1 + elapsed / interval;
                     let already = self.tracker.repeats_sent.get(prayer).copied().unwrap_or(1);
-                    let last_min = self.tracker.last_repeat_minute.get(prayer).copied().unwrap_or(-1);
+                    let last_min = self
+                        .tracker
+                        .last_repeat_minute
+                        .get(prayer)
+                        .copied()
+                        .unwrap_or(-1);
                     if target > already && target <= max_repeats && last_min != now_min as i64 {
                         self.tracker.repeats_sent.insert(prayer, target);
-                        self.tracker.last_repeat_minute.insert(prayer, now_min as i64);
+                        self.tracker
+                            .last_repeat_minute
+                            .insert(prayer, now_min as i64);
                         let repeat_info = format!(" ({target}/{max_repeats})");
                         notify::send_prayer_notification(
                             &lang,
@@ -540,20 +690,17 @@ impl SalahApp {
 
     fn build_tray_snapshot(&self) -> TraySnapshot {
         let lang = self.settings.language.clone();
-        let city_name = find_city(&self.settings.city)
-            .map(|c| tr_city(c, &lang))
-            .unwrap_or_else(|| self.settings.city.clone());
+        let city_name = self.city_label(&lang);
         let date_line = self.translated_date(&lang);
         let current = self.current_prayer();
         let pt = self.prayer_times.as_ref();
         let mut prayer_lines = Vec::new();
         if let Some(pt) = pt {
-            for (i, prayer) in PRAYERS.iter().enumerate() {
+            for prayer in PRAYERS {
                 if pt.minutes(prayer).is_some() {
-                    let marker = if current == Some(*prayer) { " ◄" } else { "" };
+                    let marker = if current == Some(prayer) { "  •" } else { "" };
                     prayer_lines.push(format!(
-                        "{} {}: {}{}",
-                        PRAYER_ICONS[i],
+                        "{}: {}{}",
                         tr_prayer(&lang, prayer),
                         pt.time_string(prayer),
                         marker
@@ -561,17 +708,22 @@ impl SalahApp {
                 }
             }
         }
-        let next_line = if let Some(next) = self.next_prayer() {
-            let pt = self.prayer_times.as_ref();
+        let progress = self.next_progress();
+        let next_line = if let Some(progress) = progress {
             let now = Local::now();
             let now_min = now.hour() as i32 * 60 + now.minute() as i32;
-            let next_min = pt.and_then(|p| p.minutes(next)).unwrap_or(-1);
-            let name = tr_prayer(&lang, next);
-            let time = pt.map(|p| p.time_string(next)).unwrap_or_default();
-            if next_min <= now_min {
-                format!("⏰ {}: {} ({}) {}", tr(&lang, "next_prayer"), name, tr(&lang, "tomorrow"), time)
+            let name = tr_prayer(&lang, progress.next);
+            let time = format_minutes(progress.next_min);
+            if progress.next_min <= now_min && progress.next == "Fajr" {
+                format!(
+                    "{}: {} ({}) {}",
+                    tr(&lang, "next_prayer"),
+                    name,
+                    tr(&lang, "tomorrow"),
+                    time
+                )
             } else {
-                format!("⏰ {}: {} {}", tr(&lang, "next_prayer"), name, time)
+                format!("{}: {} {}", tr(&lang, "next_prayer"), name, time)
             }
         } else {
             "No prayer data".to_string()
@@ -581,29 +733,52 @@ impl SalahApp {
         } else {
             "00:00:00".to_string()
         };
-        let iqama = self.iqama_text(&lang);
-        let iqama_line = if iqama.is_empty() {
-            String::new()
+        let active_iqama = self.iqama_active();
+        let headline = if let Some((current, iqama_at, remaining)) = active_iqama {
+            format!(
+                "{} · {} {} · {}",
+                tr_prayer(&lang, current),
+                tr(&lang, "iqama"),
+                format_minutes(iqama_at),
+                tr(&lang, "tray_left").replacen("{}", &format_hms(remaining), 1)
+            )
+        } else if let Some(p) = progress {
+            format!(
+                "{} · {}",
+                tr_prayer(&lang, p.next),
+                tr(&lang, "tray_left").replacen("{}", &format_hms(p.remaining_secs), 1)
+            )
         } else {
-            format!("⏰ {iqama}")
+            String::new()
         };
-        let mut tooltip = format!("🕌 {} - {}\n", tr(&lang, "app_title"), city_name);
-        tooltip.push_str("──────────────────────────────\n");
+        let iqama_line = match active_iqama {
+            Some((current, iqama_at, remaining)) => format!(
+                "⏰ {} {} · {} · {}",
+                tr(&lang, "iqama"),
+                tr_prayer(&lang, current),
+                format_minutes(iqama_at),
+                format_hms(remaining)
+            ),
+            None => String::new(),
+        };
+        let mut tooltip = format!("Salah Times · {} · {}\n", city_name, date_line);
+        tooltip.push_str("────────────────────────\n");
         for line in &prayer_lines {
             tooltip.push_str(line);
             tooltip.push('\n');
         }
-        tooltip.push_str("──────────────────────────────\n");
+        tooltip.push_str("────────────────────────\n");
         tooltip.push_str(&next_line);
         tooltip.push('\n');
-        tooltip.push_str(&format!("Time left: {countdown}"));
         if !iqama_line.is_empty() {
-            tooltip.push('\n');
             tooltip.push_str(&iqama_line);
+            tooltip.push('\n');
         }
+        tooltip.push_str(&format!("Time left: {countdown}"));
         TraySnapshot {
             city_name,
             date_line,
+            headline,
             prayer_lines,
             next_line,
             countdown,
@@ -619,16 +794,36 @@ impl SalahApp {
         if self.last_tray_update.elapsed() < Duration::from_millis(900) {
             return;
         }
-        self.last_tray_update = std::time::Instant::now();
+        self.last_tray_update = Instant::now();
         let snapshot = self.build_tray_snapshot();
         let _ = handle.update(|tray| tray.apply(snapshot));
     }
 
+    fn reset_location_dependent_state(&mut self) {
+        self.prayer_times = None;
+        self.error_message = None;
+        self.monthly_state = None;
+        self.weekly_state = None;
+        self.timezone_state = None;
+        self.tracker = NotificationTracker::new();
+    }
+
+    fn apply_city_change(&mut self, ctx: &egui::Context, city: String) {
+        if city == self.settings.city {
+            return;
+        }
+        self.settings.city = city;
+        save_settings(&self.settings);
+        self.reset_location_dependent_state();
+        self.loading = false;
+        self.load_prayer_times(ctx);
+        ctx.request_repaint();
+    }
+
     fn apply_settings(&mut self, ctx: &egui::Context, outcome: dialogs::SettingsOutcome) {
-        let old_city = self.settings.city.clone();
-        let city_changed = old_city != outcome.city;
-        self.settings.city = outcome.city.clone();
-        self.settings.language = outcome.language.clone();
+        let city_changed = self.settings.city != outcome.city;
+        self.settings.city = outcome.city;
+        self.settings.language = outcome.language;
         save_settings(&self.settings);
         save_iqama(&outcome.iqama);
         save_notifications(&outcome.notifications);
@@ -636,298 +831,1189 @@ impl SalahApp {
         self.notifications = outcome.notifications;
 
         if city_changed {
-            self.prayer_times = None;
-            self.error_message = None;
-            self.monthly_state = None;
-            self.weekly_state = None;
-            self.timezone_state = None;
-            self.show_monthly = false;
-            self.show_weekly = false;
-            self.show_timezone = false;
+            self.reset_location_dependent_state();
             self.loading = false;
             self.load_prayer_times(ctx);
         }
         ctx.request_repaint();
     }
 
-    fn show_prayer_rows(&self, ui: &mut egui::Ui, lang: &str) {
-        let current = self.current_prayer();
-        let pt = self.prayer_times.as_ref();
-        for (i, prayer) in PRAYERS.iter().enumerate() {
-            let is_current = current == Some(*prayer);
-            let fill = if is_current {
-                Color32::from_rgb(76, 175, 80)
-            } else {
-                Color32::from_rgb(250, 255, 250)
-            };
-            let text_color = if is_current { WHITE } else { Color32::from_rgb(44, 62, 80) };
-            Frame::NONE
-                .fill(fill)
-                .corner_radius(10)
-                .inner_margin(Margin::symmetric(12, 8))
-                .show(ui, |ui| {
+    // -----------------------------------------------------------------------
+    // Sidebar
+    // -----------------------------------------------------------------------
+
+    fn draw_sidebar(&mut self, root_ui: &mut egui::Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let current_view = self.view;
+        let is_dark = self.settings.theme == "dark";
+        let city_name = self.city_label(&lang);
+        let country_name = self.country_label(&lang);
+        let viewport_w = ctx.viewport_rect().width();
+        let viewport_h = ctx.viewport_rect().height();
+        let auto_collapsed = viewport_w < 860.0;
+        let collapsed = self.settings.sidebar_collapsed || auto_collapsed;
+        let tight = viewport_h < 640.0;
+
+        let mut next_view = current_view;
+        let mut open_settings = false;
+        let mut open_city = false;
+        let mut toggle_theme = false;
+        let mut toggle_collapse = false;
+
+        let theme_label = format!(
+            "{} · {}",
+            tr(&lang, "appearance"),
+            tr(&lang, if is_dark { "dark_mode" } else { "light_mode" })
+        );
+        let theme_icon = if is_dark {
+            ic::DARK_MODE
+        } else {
+            ic::LIGHT_MODE
+        };
+
+        egui::Panel::left("sidebar")
+            .exact_size(if collapsed { 74.0 } else { 228.0 })
+            .resizable(false)
+            .frame(Frame::NONE.fill(pal.sidebar).inner_margin(Margin {
+                left: if collapsed { 12 } else { 18 },
+                right: if collapsed { 12 } else { 16 },
+                top: if tight { 14 } else { 22 },
+                bottom: if tight { 12 } else { 18 },
+            }))
+            .show(root_ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, if tight { 4.0 } else { 6.0 });
+
+                if collapsed {
+                    let brand = 42.0;
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(PRAYER_ICONS[i]).size(22.0).color(text_color));
-                        ui.label(
-                            RichText::new(tr_prayer(lang, prayer))
-                                .size(19.0)
-                                .strong()
-                                .color(text_color),
+                        let pad = ((ui.available_width() - brand) / 2.0).max(0.0);
+                        ui.add_space(pad);
+                        icon_badge(
+                            ui,
+                            brand,
+                            pal.sidebar_active,
+                            pal.sidebar_accent,
+                            ic::MOSQUE,
                         );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let time_text = if let Some(err) = &self.error_message {
-                                let _ = err;
-                                "Error".to_string()
-                            } else if self.loading && pt.is_none() {
-                                "...".to_string()
-                            } else {
-                                pt.map(|p| p.time_string(prayer))
-                                    .unwrap_or_else(|| "--:--".to_string())
-                            };
-                            let time_color = if self.error_message.is_some() {
-                                Color32::from_rgb(255, 70, 70)
-                            } else {
-                                text_color
-                            };
-                            ui.label(
-                                RichText::new(time_text)
-                                    .size(19.0)
-                                    .strong()
-                                    .color(time_color),
-                            );
+                    });
+                    ui.add_space(if tight { 8.0 } else { 14.0 });
+
+                    if design::nav_icon(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::DASHBOARD,
+                        &tr(&lang, "nav_today"),
+                        current_view == View::Today,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Today;
+                    }
+                    ui.add_space(if tight { 2.0 } else { 6.0 });
+                    if design::nav_icon(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::CALENDAR,
+                        &tr(&lang, "nav_calendar"),
+                        current_view == View::Monthly,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Monthly;
+                    }
+                    if design::nav_icon(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::WEEK,
+                        &tr(&lang, "nav_weekly"),
+                        current_view == View::Weekly,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Weekly;
+                    }
+                    if design::nav_icon(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::WORLD,
+                        &tr(&lang, "nav_world"),
+                        current_view == View::World,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::World;
+                    }
+
+                    let reserve = if auto_collapsed { 140.0 } else { 188.0 };
+                    let spacer = (ui.available_height() - reserve).max(6.0);
+                    ui.add_space(spacer);
+
+                    let loc_tip = format!(
+                        "{} · {}, {}",
+                        tr(&lang, "location"),
+                        city_name,
+                        country_name
+                    );
+                    if design::nav_icon(ui, &pal, &lang, ic::LOCATION, &loc_tip, false).clicked() {
+                        open_city = true;
+                    }
+                    if design::nav_icon(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::SETTINGS,
+                        &tr(&lang, "settings"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        open_settings = true;
+                    }
+                    if design::nav_icon(ui, &pal, &lang, theme_icon, &theme_label, false).clicked()
+                    {
+                        toggle_theme = true;
+                    }
+                    if !auto_collapsed
+                        && design::nav_icon(
+                            ui,
+                            &pal,
+                            &lang,
+                            ic::CHEVRON_RIGHT,
+                            &tr(&lang, "expand_sidebar"),
+                            false,
+                        )
+                        .clicked()
+                    {
+                        toggle_collapse = true;
+                    }
+                } else {
+                    // Brand
+                    ui.horizontal(|ui| {
+                        icon_badge(ui, 44.0, pal.sidebar_active, pal.sidebar_accent, ic::MOSQUE);
+                        ui.add_space(2.0);
+                        ui.vertical(|ui| {
+                            ui.label(rich("Salah", Weight::Bold, 22.0, pal.sidebar_ink, &lang));
+                            ui.add_space(-6.0);
+                            ui.label(rich(
+                                tr(&lang, "tagline"),
+                                Weight::Regular,
+                                11.5,
+                                pal.sidebar_muted,
+                                &lang,
+                            ));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if design::sidebar_icon_button(
+                                ui,
+                                &pal,
+                                ic::CHEVRON_LEFT,
+                                &tr(&lang, "collapse_sidebar"),
+                            )
+                            .clicked()
+                            {
+                                toggle_collapse = true;
+                            }
                         });
                     });
+
+                    ui.add_space(if tight { 10.0 } else { 22.0 });
+                    ui.label(rich(
+                        tr(&lang, "nav_overview"),
+                        Weight::SemiBold,
+                        10.0,
+                        with_alpha(pal.sidebar_muted, 210),
+                        &lang,
+                    ));
+                    if design::nav_item(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::DASHBOARD,
+                        &tr(&lang, "nav_today"),
+                        current_view == View::Today,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Today;
+                    }
+
+                    ui.add_space(if tight { 6.0 } else { 10.0 });
+                    ui.label(rich(
+                        tr(&lang, "nav_explore"),
+                        Weight::SemiBold,
+                        10.0,
+                        with_alpha(pal.sidebar_muted, 210),
+                        &lang,
+                    ));
+                    if design::nav_item(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::CALENDAR,
+                        &tr(&lang, "nav_calendar"),
+                        current_view == View::Monthly,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Monthly;
+                    }
+                    if design::nav_item(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::WEEK,
+                        &tr(&lang, "nav_weekly"),
+                        current_view == View::Weekly,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::Weekly;
+                    }
+                    if design::nav_item(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::WORLD,
+                        &tr(&lang, "nav_world"),
+                        current_view == View::World,
+                    )
+                    .clicked()
+                    {
+                        next_view = View::World;
+                    }
+
+                    // Push the utility cluster to the bottom of the rail.
+                    let reserved = if tight { 164.0 } else { 194.0 };
+                    let spacer =
+                        (ui.available_height() - reserved).max(if tight { 4.0 } else { 12.0 });
+                    ui.add_space(spacer);
+
+                    if sidebar_location_card(ui, &pal, &lang, &city_name, &country_name).clicked() {
+                        open_city = true;
+                    }
+
+                    ui.add_space(if tight { 2.0 } else { 6.0 });
+                    if design::nav_item(
+                        ui,
+                        &pal,
+                        &lang,
+                        ic::SETTINGS,
+                        &tr(&lang, "settings"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        open_settings = true;
+                    }
+
+                    if design::nav_item(ui, &pal, &lang, theme_icon, &theme_label, false).clicked()
+                    {
+                        toggle_theme = true;
+                    }
+                }
+            });
+
+        if next_view != self.view {
+            self.view = next_view;
+        }
+        if toggle_collapse {
+            self.settings.sidebar_collapsed = !self.settings.sidebar_collapsed;
+            save_settings(&self.settings);
+        }
+        if toggle_theme {
+            self.toggle_theme(ctx);
+        }
+        if open_settings {
+            self.settings_state = Some(SettingsState::new(
+                &self.settings,
+                &self.iqama,
+                &self.notifications,
+            ));
+            self.show_settings = true;
+        }
+        if open_city {
+            self.city_picker_modal = CityPicker::new(&self.settings.city);
+            self.show_city_modal = true;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Main panel and pages
+    // -----------------------------------------------------------------------
+
+    fn draw_main(&mut self, root_ui: &mut egui::Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let content_w = root_ui.available_width();
+        let margin = if content_w < 640.0 {
+            Margin {
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: 14,
+            }
+        } else if content_w < 840.0 {
+            Margin {
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: 16,
+            }
+        } else {
+            Margin {
+                left: 28,
+                right: 28,
+                top: 24,
+                bottom: 22,
+            }
+        };
+        egui::CentralPanel::default()
+            .frame(Frame::NONE.fill(pal.bg).inner_margin(margin))
+            .show(root_ui, |ui| match self.view {
+                View::Today => self.draw_today_page(ui, ctx),
+                View::Monthly => self.draw_monthly_page(ui, ctx),
+                View::Weekly => self.draw_weekly_page(ui, ctx),
+                View::World => self.draw_world_page(ui, ctx),
+            });
+    }
+
+    fn draw_page_header(&mut self, ui: &mut Ui, ctx: &egui::Context, title: &str, subtitle: &str) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let loading = self.loading;
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(rich(title, Weight::Bold, 25.0, pal.ink, &lang));
+                ui.add_space(-4.0);
+                ui.label(rich(subtitle, Weight::Regular, 13.0, pal.ink_muted, &lang));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if design::icon_button(
+                    ui,
+                    &pal,
+                    if loading { ic::SYNC } else { ic::REFRESH },
+                    &tr(&lang, "refresh_now"),
+                    loading,
+                    !loading,
+                )
+                .clicked()
+                {
+                    self.load_prayer_times(ctx);
+                }
+            });
+        });
+        ui.add_space(14.0);
+    }
+
+    fn draw_today_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let loading = self.loading;
+
+        // Greeting / date header
+        let hijri = self.hijri_text(&lang);
+        let greeting = self.greeting(&lang);
+        let date_line = format!(
+            "{}  ·  {}, {}",
+            self.translated_date(&lang),
+            self.city_label(&lang),
+            self.country_label(&lang)
+        );
+        let compact = ui.available_width() < 600.0;
+        if compact {
+            ui.horizontal(|ui| {
+                ui.label(rich(greeting, Weight::Bold, 23.0, pal.ink, &lang));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if design::icon_button(
+                        ui,
+                        &pal,
+                        if loading { ic::SYNC } else { ic::REFRESH },
+                        &tr(&lang, "refresh_now"),
+                        loading,
+                        !loading,
+                    )
+                    .clicked()
+                    {
+                        self.load_prayer_times(ctx);
+                    }
                 });
-            if i + 1 < PRAYERS.len() {
+            });
+            ui.add_space(-2.0);
+            ui.label(rich(date_line, Weight::Regular, 12.0, pal.ink_muted, &lang));
+            if !hijri.is_empty() {
+                ui.add_space(4.0);
+                badge(
+                    ui,
+                    &lang,
+                    &hijri,
+                    Some(ic::MOSQUE),
+                    pal.surface,
+                    pal.ink_soft,
+                );
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(rich(greeting, Weight::Bold, 26.0, pal.ink, &lang));
+                    ui.add_space(-4.0);
+                    ui.label(rich(date_line, Weight::Regular, 12.5, pal.ink_muted, &lang));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if design::icon_button(
+                        ui,
+                        &pal,
+                        if loading { ic::SYNC } else { ic::REFRESH },
+                        &tr(&lang, "refresh_now"),
+                        loading,
+                        !loading,
+                    )
+                    .clicked()
+                    {
+                        self.load_prayer_times(ctx);
+                    }
+                    ui.add_space(2.0);
+                    if !hijri.is_empty() {
+                        badge(
+                            ui,
+                            &lang,
+                            &hijri,
+                            Some(ic::MOSQUE),
+                            pal.surface,
+                            pal.ink_soft,
+                        );
+                    }
+                });
+            });
+        }
+
+        ui.add_space(if compact { 8.0 } else { 14.0 });
+
+        ScrollArea::vertical()
+            .id_salt("today_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if let Some(err) = self.error_message.clone() {
+                    draw_error_banner(ui, &pal, &lang, &err);
+                    ui.add_space(12.0);
+                }
+
+                self.draw_hero(ui, &lang);
+                ui.add_space(8.0);
+
+                // Prayer times heading
+                ui.horizontal(|ui| {
+                    ui.label(rich(
+                        tr(&lang, "prayer_times"),
+                        Weight::SemiBold,
+                        16.0,
+                        pal.ink,
+                        &lang,
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(rich(
+                            format!("{}  ·  {}", tr(&lang, "today"), self.city_label(&lang)),
+                            Weight::Regular,
+                            12.0,
+                            pal.ink_muted,
+                            &lang,
+                        ));
+                    });
+                });
+                ui.add_space(4.0);
+                self.draw_prayer_cards(ui, &lang);
+
+                ui.add_space(6.0);
+                let avail = ui.available_width();
+                if avail >= 640.0 {
+                    let gap = 16.0;
+                    let left_w = ((avail - gap) * 0.56).floor();
+                    let right_w = avail - gap - left_w;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(left_w, 10.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(left_w);
+                                self.draw_iqama_card(ui, &lang);
+                            },
+                        );
+                        ui.add_space(gap);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(right_w, 10.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(right_w);
+                                self.draw_data_card(ui, ctx, &lang);
+                            },
+                        );
+                    });
+                } else {
+                    self.draw_iqama_card(ui, &lang);
+                    ui.add_space(10.0);
+                    self.draw_data_card(ui, ctx, &lang);
+                }
+            });
+    }
+
+    fn draw_hero(&self, ui: &mut Ui, lang: &str) {
+        let pal = self.pal;
+        let width = ui.available_width();
+        let compact = width < 620.0;
+        let height = if compact { 236.0 } else { 252.0 };
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
+        let painter = ui.painter_at(rect);
+
+        // Card base + layered glow on the right.
+        painter.rect_filled(rect, 22.0, pal.hero_start);
+        let ring_center = egui::pos2(rect.right() - 124.0, rect.center().y);
+        if !compact {
+            for i in (0..7).rev() {
+                let radius = 34.0 + i as f32 * 14.0;
+                let alpha = (7 - i) as u8 * 3 + 2;
+                painter.circle_filled(ring_center, radius, with_alpha(pal.hero_end, alpha));
+            }
+            painter.circle_stroke(
+                ring_center,
+                62.0,
+                Stroke::new(1.0, with_alpha(pal.hero_ink, 24)),
+            );
+            painter.circle_stroke(
+                ring_center,
+                88.0,
+                Stroke::new(1.0, with_alpha(pal.hero_ink, 16)),
+            );
+        } else {
+            for i in (0..5).rev() {
+                let radius = 30.0 + i as f32 * 16.0;
+                let alpha = (5 - i) as u8 * 3 + 2;
+                painter.circle_filled(
+                    egui::pos2(rect.right() - 10.0, rect.top() + 10.0),
+                    radius,
+                    with_alpha(pal.hero_end, alpha),
+                );
+            }
+        }
+
+        let progress = self.next_progress();
+        let fraction = progress.map(|p| p.fraction).unwrap_or(0.0);
+        let remaining = progress.map(|p| p.remaining_secs).unwrap_or(0);
+        let (hours, minutes, seconds) = split_hms(remaining);
+
+        if !compact {
+            // Progress ring + centre label.
+            let ring_radius = 58.0;
+            design::progress_ring(
+                ui,
+                ring_center,
+                ring_radius,
+                fraction,
+                10.0,
+                with_alpha(pal.hero_ink, 30),
+                pal.sidebar_accent,
+            );
+            painter.circle_filled(ring_center, 45.0, with_alpha(pal.hero_ink, 14));
+            paint_text(
+                &painter,
+                egui::pos2(ring_center.x, ring_center.y - 5.0),
+                Align2::CENTER_CENTER,
+                &format!("{}%", (fraction * 100.0).round() as i32),
+                font(Weight::Bold, 26.0, "en"),
+                pal.hero_ink,
+            );
+            paint_text(
+                &painter,
+                egui::pos2(ring_center.x, ring_center.y + 18.0),
+                Align2::CENTER_CENTER,
+                &tr(lang, "elapsed"),
+                font(Weight::Medium, 10.0, lang),
+                pal.hero_muted,
+            );
+        } else {
+            paint_text(
+                &painter,
+                egui::pos2(rect.right() - 22.0, rect.top() + 32.0),
+                Align2::RIGHT_CENTER,
+                &format!("{}%", (fraction * 100.0).round() as i32),
+                font(Weight::Bold, 20.0, "en"),
+                pal.hero_ink,
+            );
+            paint_text(
+                &painter,
+                egui::pos2(rect.right() - 22.0, rect.top() + 50.0),
+                Align2::RIGHT_CENTER,
+                &tr(lang, "elapsed"),
+                font(Weight::Medium, 9.5, lang),
+                pal.hero_muted,
+            );
+        }
+
+        let left_w = if compact {
+            width - 52.0
+        } else {
+            width - 52.0 - 192.0
+        };
+        let inner = rect.shrink2(egui::vec2(26.0, 20.0));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        child.spacing_mut().item_spacing = egui::vec2(10.0, 0.0);
+        child.set_width(left_w);
+
+        // Eyebrow badge
+        badge(
+            &mut child,
+            lang,
+            &tr(lang, "next_prayer"),
+            Some(ic::AUTO_AWESOME),
+            with_alpha(pal.hero_ink, 26),
+            pal.hero_ink,
+        );
+        child.add_space(2.0);
+
+        // Next prayer title + clock time
+        if let Some(p) = progress {
+            child.horizontal(|ui| {
+                ui.label(rich(
+                    tr_prayer(lang, p.next),
+                    Weight::Bold,
+                    if compact { 28.0 } else { 34.0 },
+                    pal.hero_ink,
+                    lang,
+                ));
                 ui.add_space(2.0);
+                ui.label(rich(
+                    format_minutes(p.next_min),
+                    Weight::Medium,
+                    if compact { 17.0 } else { 19.0 },
+                    pal.hero_muted,
+                    lang,
+                ));
+            });
+        } else if self.loading {
+            child.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(24.0).color(pal.hero_ink));
+                ui.label(rich(
+                    tr(lang, "loading_prayers"),
+                    Weight::SemiBold,
+                    16.0,
+                    pal.hero_muted,
+                    lang,
+                ));
+            });
+        } else {
+            child.label(rich("—", Weight::Bold, 32.0, pal.hero_ink, lang));
+        }
+
+        child.add_space(2.0);
+
+        // Countdown numbers
+        let unit_size = if compact { 31.0 } else { 36.0 };
+        child.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = if compact { 8.0 } else { 10.0 };
+            hero_time_unit(
+                ui,
+                lang,
+                &format!("{hours:02}"),
+                &tr(lang, "hours"),
+                pal.hero_ink,
+                pal.hero_muted,
+                unit_size,
+            );
+            hero_colon(ui, &pal, unit_size * 0.72);
+            hero_time_unit(
+                ui,
+                lang,
+                &format!("{minutes:02}"),
+                &tr(lang, "minutes"),
+                pal.hero_ink,
+                pal.hero_muted,
+                unit_size,
+            );
+            hero_colon(ui, &pal, unit_size * 0.72);
+            hero_time_unit(
+                ui,
+                lang,
+                &format!("{seconds:02}"),
+                &tr(lang, "seconds"),
+                pal.hero_ink,
+                pal.hero_muted,
+                unit_size,
+            );
+        });
+
+        child.add_space(8.0);
+
+        // Progress bar between previous and next prayer
+        if let Some(p) = progress {
+            design::progress_bar(
+                &mut child,
+                p.fraction,
+                6.0,
+                with_alpha(pal.hero_ink, 28),
+                pal.sidebar_accent,
+            );
+            child.add_space(2.0);
+            child.horizontal(|ui| {
+                ui.label(rich(
+                    format!("{} {}", tr_prayer(lang, p.prev), format_minutes(p.prev_min)),
+                    Weight::Medium,
+                    11.0,
+                    pal.hero_muted,
+                    lang,
+                ));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(rich(
+                        format!("{} {}", tr_prayer(lang, p.next), format_minutes(p.next_min)),
+                        Weight::Medium,
+                        11.0,
+                        pal.hero_muted,
+                        lang,
+                    ));
+                });
+            });
+        } else {
+            design::progress_bar(
+                &mut child,
+                0.0,
+                6.0,
+                with_alpha(pal.hero_ink, 24),
+                pal.sidebar_accent,
+            );
+        }
+
+        child.add_space(6.0);
+
+        let gold_light = Color32::from_rgb(0xF3, 0xD8, 0xA4);
+        let iqama = self.iqama_text(lang);
+        if !iqama.is_empty() {
+            child.horizontal(|ui| {
+                badge(
+                    ui,
+                    lang,
+                    &iqama,
+                    Some(ic::ALARM),
+                    with_alpha(pal.sidebar_accent, 46),
+                    gold_light,
+                );
+            });
+        } else if let Some(p) = progress {
+            if let Some(iqama_min) = self.iqama_minutes(p.next) {
+                let delay = self.iqama_delay(p.next);
+                let text = tr(lang, "iqama_at")
+                    .replacen("{}", &format_minutes(iqama_min), 1)
+                    .replacen("{}", &delay.to_string(), 1);
+                child.horizontal(|ui| {
+                    ui.label(icon_rich(ic::ALARM, 15.0, pal.sidebar_accent));
+                    ui.label(rich(text, Weight::Medium, 12.0, gold_light, lang));
+                });
             }
         }
     }
 
-    fn draw_main_ui(&mut self, root_ui: &mut egui::Ui, ctx: &egui::Context) {
-        let lang = self.settings.language.clone();
-        let city_translated = find_city(&self.settings.city)
-            .map(|c| tr_city(c, &lang))
-            .unwrap_or_else(|| self.settings.city.clone());
+    fn draw_prayer_cards(&self, ui: &mut Ui, lang: &str) {
+        let pal = self.pal;
+        let gap = 12.0;
+        let avail = ui.available_width();
+        let cols: usize = if avail >= 640.0 {
+            5
+        } else if avail >= 380.0 {
+            3
+        } else {
+            2
+        };
+        let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32)
+            .floor()
+            .max(108.0);
+        let height = 132.0;
+        let current = self.current_prayer();
+        let next = self.next_prayer();
+        let pt = self.prayer_times.as_ref();
 
-        // Top bar with menu actions
-        egui::Panel::top("top_menu")
-            .frame(
-                Frame::NONE
-                    .fill(DARK_GREEN)
-                    .inner_margin(Margin::symmetric(8, 4)),
-            )
-            .show(root_ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if menu_button(ui, &format!("📅 {}", tr(&lang, "monthly_calendar"))) {
-                        self.monthly_state = Some(MonthlyState::new(&self.settings.city));
-                        self.show_monthly = true;
+        for row_start in (0..PRAYERS.len()).step_by(cols) {
+            if row_start > 0 {
+                ui.add_space(10.0);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for col in 0..cols {
+                    let i = row_start + col;
+                    if i >= PRAYERS.len() {
+                        break;
                     }
-                    if menu_button(ui, &format!("📋 {}", tr(&lang, "weekly_schedule"))) {
-                        self.weekly_state = Some(WeeklyState::new(&self.settings.city));
-                        self.show_weekly = true;
+                    if col > 0 {
+                        ui.add_space(gap);
                     }
-                    if menu_button(ui, &format!("🌍 {}", tr(&lang, "timezone_view"))) {
-                        self.timezone_state = Some(TimezoneState::new(&self.settings.city));
-                        self.show_timezone = true;
+                    let prayer = &PRAYERS[i];
+                    let is_current = current == Some(*prayer);
+                    let is_next = !is_current && next == Some(*prayer);
+                    let (fill, border, name_color, time_color, sub_color, badge_bg, badge_fg) =
+                        if is_current {
+                            (
+                                pal.primary,
+                                pal.primary_hi,
+                                pal.on_primary,
+                                pal.on_primary,
+                                with_alpha(pal.on_primary, 185),
+                                with_alpha(pal.on_primary, 30),
+                                pal.on_primary,
+                            )
+                        } else if is_next {
+                            (
+                                pal.surface,
+                                pal.accent,
+                                pal.ink_soft,
+                                pal.ink,
+                                pal.ink_muted,
+                                pal.accent_soft,
+                                pal.accent_ink,
+                            )
+                        } else {
+                            (
+                                pal.surface,
+                                pal.border,
+                                pal.ink_soft,
+                                pal.ink,
+                                pal.ink_muted,
+                                pal.surface_alt,
+                                pal.primary,
+                            )
+                        };
+
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(card_w, height), Sense::hover());
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 16.0, fill);
+                    painter.rect_stroke(
+                        rect,
+                        16.0,
+                        Stroke::new(if is_next { 1.6 } else { 1.0 }, border),
+                        StrokeKind::Inside,
+                    );
+
+                    // Icon badge
+                    let badge_rect = egui::Rect::from_min_size(
+                        egui::pos2(rect.left() + 14.0, rect.top() + 14.0),
+                        egui::vec2(34.0, 34.0),
+                    );
+                    painter.rect_filled(badge_rect, 10.0, badge_bg);
+                    painter.text(
+                        badge_rect.center(),
+                        Align2::CENTER_CENTER,
+                        PRAYER_ICONS[i],
+                        icon_font(19.0),
+                        badge_fg,
+                    );
+
+                    // State label
+                    if is_current || is_next {
+                        let label = if is_current {
+                            tr(lang, "now")
+                        } else {
+                            tr(lang, "next")
+                        };
+                        let tag_color = if is_current {
+                            with_alpha(pal.on_primary, 205)
+                        } else {
+                            pal.accent_ink
+                        };
+                        paint_text(
+                            &painter,
+                            egui::pos2(rect.right() - 14.0, rect.top() + 31.0),
+                            Align2::RIGHT_CENTER,
+                            &label.to_uppercase(),
+                            font(Weight::SemiBold, 9.0, lang),
+                            tag_color,
+                        );
+                    }
+
+                    paint_text(
+                        &painter,
+                        egui::pos2(rect.left() + 14.0, rect.top() + 72.0),
+                        Align2::LEFT_CENTER,
+                        &tr_prayer(lang, prayer),
+                        font(Weight::SemiBold, 13.5, lang),
+                        name_color,
+                    );
+                    let time_text = pt
+                        .map(|p| p.time_string(prayer))
+                        .unwrap_or_else(|| "--:--".to_string());
+                    paint_text(
+                        &painter,
+                        egui::pos2(rect.left() + 14.0, rect.top() + 98.0),
+                        Align2::LEFT_CENTER,
+                        &time_text,
+                        font(Weight::Bold, 24.0, lang),
+                        time_color,
+                    );
+                    if let Some(iqama_min) = self.iqama_minutes(prayer) {
+                        paint_text(
+                            &painter,
+                            egui::pos2(rect.left() + 14.0, rect.top() + 119.0),
+                            Align2::LEFT_CENTER,
+                            &format!("{} {}", tr(lang, "iqama"), format_minutes(iqama_min)),
+                            font(Weight::Regular, 11.0, lang),
+                            sub_color,
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    fn draw_iqama_card(&self, ui: &mut Ui, lang: &str) {
+        let pal = self.pal;
+        let current = self.current_prayer();
+        let next = self.next_prayer();
+        let data: Vec<(String, String)> = PRAYERS
+            .iter()
+            .map(|p| {
+                (
+                    tr_prayer(lang, p),
+                    self.iqama_minutes(p)
+                        .map(format_minutes)
+                        .unwrap_or_else(|| "--:--".to_string()),
+                )
+            })
+            .collect();
+
+        Frame::NONE
+            .fill(pal.surface)
+            .stroke(Stroke::new(1.0, pal.border))
+            .corner_radius(18.0)
+            .inner_margin(Margin::same(18))
+            .shadow(design::shadow_soft(&pal))
+            .show(ui, |ui| {
+                ui.set_min_height(124.0);
+                ui.horizontal(|ui| {
+                    icon_badge(ui, 30.0, pal.primary_soft, pal.primary, ic::SCHEDULE);
+                    ui.vertical(|ui| {
+                        ui.label(rich(
+                            tr(lang, "iqama_times"),
+                            Weight::SemiBold,
+                            14.0,
+                            pal.ink,
+                            lang,
+                        ));
+                        ui.add_space(-4.0);
+                        ui.label(rich(
+                            tr(lang, "iqama_times_sub"),
+                            Weight::Regular,
+                            11.5,
+                            pal.ink_muted,
+                            lang,
+                        ));
+                    });
+                });
+                ui.add_space(6.0);
+                let avail = ui.available_width();
+                let col_w = avail / 5.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (i, (name, iqama_time)) in data.iter().enumerate() {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(col_w, 62.0),
+                            Layout::top_down(Align::Center),
+                            |ui| {
+                                ui.set_width(col_w);
+                                ui.vertical_centered(|ui| {
+                                    let color = if current == Some(PRAYERS[i]) {
+                                        pal.primary
+                                    } else if next == Some(PRAYERS[i]) {
+                                        pal.accent_ink
+                                    } else {
+                                        pal.ink_muted
+                                    };
+                                    ui.label(icon_rich(PRAYER_ICONS[i], 17.0, color));
+                                    ui.add_space(-2.0);
+                                    ui.label(rich(name, Weight::Medium, 11.0, pal.ink_muted, lang));
+                                    ui.add_space(-4.0);
+                                    ui.label(rich(
+                                        iqama_time,
+                                        Weight::SemiBold,
+                                        14.0,
+                                        pal.ink,
+                                        lang,
+                                    ));
+                                });
+                            },
+                        );
                     }
                 });
             });
-
-        egui::CentralPanel::default()
-            .frame(
-                Frame::NONE
-                    .fill(LIGHT_BG)
-                    .inner_margin(Margin::symmetric(16, 12)),
-            )
-            .show(root_ui, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("main_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // Header row
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(tr(&lang, "app_title"))
-                                        .size(24.0)
-                                        .strong()
-                                        .color(DARK_GREEN),
-                                );
-                                ui.label(
-                                    RichText::new(format!("{}, {}", city_translated, tr(&lang, "morocco")))
-                                        .size(13.0)
-                                        .color(Color32::from_rgb(102, 102, 102)),
-                                );
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(RichText::new("⚙").size(20.0).color(WHITE))
-                                            .fill(DARK_GREEN)
-                                            .corner_radius(18)
-                                            .min_size(egui::vec2(36.0, 36.0)),
-                                    )
-                                    .on_hover_text(tr(&lang, "settings"))
-                                    .clicked()
-                                {
-                                    self.settings_state = Some(SettingsState::new(
-                                        &self.settings,
-                                        &self.iqama,
-                                        &self.notifications,
-                                    ));
-                                    self.show_settings = true;
-                                }
-                            });
-                        });
-
-                        ui.add_space(6.0);
-
-                        // Time & date card
-                        Frame::NONE
-                            .fill(MID_GREEN)
-                            .corner_radius(16)
-                            .inner_margin(Margin::symmetric(14, 12))
-                            .show(ui, |ui| {
-                                ui.vertical_centered(|ui| {
-                                    let now = Local::now();
-                                    ui.label(
-                                        RichText::new(now.format("%H:%M").to_string())
-                                            .size(42.0)
-                                            .strong()
-                                            .color(WHITE),
-                                    );
-                                    ui.label(
-                                        RichText::new(self.translated_date(&lang))
-                                            .size(14.0)
-                                            .color(Color32::from_rgba_unmultiplied(255, 255, 255, 230)),
-                                    );
-                                    let hijri = self.hijri_text(&lang);
-                                    if !hijri.is_empty() {
-                                        ui.label(
-                                            RichText::new(hijri)
-                                                .size(14.0)
-                                                .color(Color32::from_rgba_unmultiplied(255, 255, 255, 230)),
-                                        );
-                                    }
-                                });
-                            });
-
-                        ui.add_space(8.0);
-
-                        // Prayer grid card
-                        Frame::NONE
-                            .fill(Color32::from_rgb(255, 255, 255))
-                            .corner_radius(14)
-                            .inner_margin(Margin::same(10))
-                            .show(ui, |ui| {
-                                self.show_prayer_rows(ui, &lang);
-                            });
-
-                        ui.add_space(8.0);
-
-                        // Next prayer highlight
-                        Frame::NONE
-                            .fill(Color32::from_rgb(58, 107, 69))
-                            .corner_radius(16)
-                            .inner_margin(Margin::symmetric(16, 12))
-                            .show(ui, |ui| {
-                                ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        RichText::new(tr(&lang, "next_prayer"))
-                                            .size(12.0)
-                                            .strong()
-                                            .color(Color32::from_rgba_unmultiplied(255, 255, 255, 220)),
-                                    );
-                                    if let Some(next) = self.next_prayer() {
-                                        let pt = self.prayer_times.as_ref();
-                                        let now = Local::now();
-                                        let now_min = now.hour() as i32 * 60 + now.minute() as i32;
-                                        let next_min = pt
-                                            .and_then(|p| p.minutes(next))
-                                            .unwrap_or(-1);
-                                        let tomorrow = next_min <= now_min;
-                                        let mut name = tr_prayer(&lang, next);
-                                        if tomorrow {
-                                            name = format!("{} ({})", name, tr(&lang, "tomorrow"));
-                                        }
-                                        ui.label(
-                                            RichText::new(name)
-                                                .size(21.0)
-                                                .strong()
-                                                .color(WHITE),
-                                        );
-                                        if let Some(t) = pt.map(|p| p.time_string(next)) {
-                                            ui.label(RichText::new(t).size(15.0).color(WHITE));
-                                        }
-                                    } else {
-                                        ui.label(RichText::new("--").size(21.0).color(WHITE));
-                                    }
-                                    ui.label(
-                                        RichText::new(self.countdown_to_next())
-                                            .size(34.0)
-                                            .strong()
-                                            .color(WHITE),
-                                    );
-                                    let iqama = self.iqama_text(&lang);
-                                    if !iqama.is_empty() {
-                                        ui.label(RichText::new(iqama).size(13.0).strong().color(GOLD));
-                                    }
-                                });
-                            });
-
-                        ui.add_space(10.0);
-
-                        // Bottom controls
-                        ui.horizontal(|ui| {
-                            let refresh_text = if self.loading {
-                                "🔄 Loading...".to_string()
-                            } else {
-                                tr(&lang, "refresh")
-                            };
-                            let refresh_btn = egui::Button::new(
-                                RichText::new(refresh_text).strong().color(WHITE),
-                            )
-                            .fill(MID_GREEN)
-                            .corner_radius(10)
-                            .min_size(egui::vec2(130.0, 36.0));
-                            if ui.add_enabled(!self.loading, refresh_btn).clicked() {
-                                self.load_prayer_times(ctx);
-                            }
-
-                            let db_text = if self.refreshing_db {
-                                if let Some((done, total)) = self.db_progress {
-                                    format!("⏳ Updating... {done}/{total}")
-                                } else {
-                                    tr(&lang, "refresh_db_updating")
-                                }
-                            } else {
-                                tr(&lang, "refresh_db")
-                            };
-                            let db_btn = egui::Button::new(
-                                RichText::new(db_text).strong().color(WHITE),
-                            )
-                            .fill(Color32::from_rgb(124, 74, 74))
-                            .corner_radius(10)
-                            .min_size(egui::vec2(150.0, 36.0));
-                            if ui.add_enabled(!self.refreshing_db, db_btn).clicked() {
-                                self.refresh_full_database(ctx);
-                            }
-                        });
-
-                        if let Some(err) = &self.error_message {
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new(format!("⚠ {err}"))
-                                    .color(Color32::from_rgb(180, 50, 50)),
-                            );
-                        }
-                    });
-            });
     }
 
-    fn draw_dialogs(&mut self, ctx: &egui::Context) {
-        // Settings window
+    fn draw_data_card(&mut self, ui: &mut Ui, ctx: &egui::Context, lang: &str) {
+        let pal = self.pal;
+        let refreshing = self.refreshing_db;
+        let progress = self.db_progress;
+        let db_exists = crate::database::db_path().exists();
+        let info = self.db_info.clone();
+        let due_in = 30u32.saturating_sub(self.db_day_counter);
+        let mut do_refresh = false;
+
+        Frame::NONE
+            .fill(pal.surface)
+            .stroke(Stroke::new(1.0, pal.border))
+            .corner_radius(18.0)
+            .inner_margin(Margin::same(18))
+            .shadow(design::shadow_soft(&pal))
+            .show(ui, |ui| {
+                ui.set_min_height(124.0);
+                ui.horizontal(|ui| {
+                    let (icon, color, title, subtitle) = if refreshing {
+                        (
+                            ic::SYNC,
+                            pal.primary,
+                            tr(lang, "refreshing"),
+                            tr(lang, "data_sync"),
+                        )
+                    } else if db_exists {
+                        (
+                            ic::CLOUD_DONE,
+                            pal.success,
+                            tr(lang, "up_to_date"),
+                            tr(lang, "offline_ready"),
+                        )
+                    } else {
+                        (
+                            ic::CLOUD_OFF,
+                            pal.ink_muted,
+                            tr(lang, "not_synced"),
+                            tr(lang, "data_sync"),
+                        )
+                    };
+                    icon_badge(ui, 30.0, pal.primary_soft, color, icon);
+                    ui.vertical(|ui| {
+                        ui.label(rich(title, Weight::SemiBold, 14.0, pal.ink, lang));
+                        ui.add_space(-4.0);
+                        ui.label(rich(subtitle, Weight::Regular, 11.0, pal.ink_muted, lang));
+                    });
+                });
+
+                ui.add_space(2.0);
+                if refreshing {
+                    if let Some((done, total)) = progress {
+                        let frac = if total > 0 {
+                            done as f32 / total as f32
+                        } else {
+                            0.0
+                        };
+                        design::progress_bar(ui, frac, 6.0, pal.surface_alt, pal.primary);
+                        ui.label(rich(
+                            format!("{done} / {total}"),
+                            Weight::Medium,
+                            11.0,
+                            pal.ink_muted,
+                            lang,
+                        ));
+                    } else {
+                        ui.add(egui::Spinner::new().size(16.0).color(pal.primary));
+                    }
+                } else {
+                    let cities_text =
+                        tr(lang, "cached_cities").replacen("{}", &info.cities.to_string(), 1);
+                    let due_text = tr(lang, "refresh_due").replacen("{}", &due_in.to_string(), 1);
+                    ui.horizontal(|ui| {
+                        ui.label(icon_rich(ic::DATABASE, 15.0, pal.ink_muted));
+                        ui.label(rich(cities_text, Weight::Regular, 12.0, pal.ink_soft, lang));
+                    });
+                    ui.add_space(-8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(icon_rich(ic::UPDATE, 15.0, pal.ink_muted));
+                        ui.label(rich(due_text, Weight::Regular, 12.0, pal.ink_soft, lang));
+                    });
+                }
+
+                if design::button(
+                    ui,
+                    &pal,
+                    lang,
+                    &tr(lang, "refresh_now"),
+                    Some(ic::REFRESH),
+                    design::BtnKind::Secondary,
+                    !refreshing,
+                )
+                .clicked()
+                {
+                    do_refresh = true;
+                }
+            });
+
+        if do_refresh {
+            self.refresh_full_database(ctx);
+        }
+    }
+
+    fn draw_monthly_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let title = tr(&lang, "monthly_calendar");
+        let subtitle = format!(
+            "{}  ·  {}",
+            tr(&lang, "monthly_sub"),
+            self.city_label(&lang)
+        );
+        self.draw_page_header(ui, ctx, &title, &subtitle);
+
+        if self.monthly_state.is_none() {
+            self.monthly_state = Some(MonthlyState::new(&self.settings.city));
+        }
+        if let Some(mut state) = self.monthly_state.take() {
+            views::show_monthly_page(ui, &lang, &pal, &mut state);
+            self.monthly_state = Some(state);
+        }
+    }
+
+    fn draw_weekly_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let title = tr(&lang, "weekly_schedule");
+        let subtitle = format!("{}  ·  {}", tr(&lang, "weekly_sub"), self.city_label(&lang));
+        self.draw_page_header(ui, ctx, &title, &subtitle);
+
+        if self.weekly_state.is_none() {
+            self.weekly_state = Some(WeeklyState::new(&self.settings.city));
+        }
+        if let Some(mut state) = self.weekly_state.take() {
+            views::show_weekly_page(ui, &lang, &pal, &mut state);
+            self.weekly_state = Some(state);
+        }
+    }
+
+    fn draw_world_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+        let title = tr(&lang, "world_title");
+        let subtitle = tr(&lang, "compare_sub");
+        self.draw_page_header(ui, ctx, &title, &subtitle);
+
+        if self.timezone_state.is_none() {
+            self.timezone_state = Some(TimezoneState::new(&self.settings.city));
+        }
+        if let Some(mut state) = self.timezone_state.take() {
+            if views::show_world_page(ui, &lang, &pal, &mut state, &self.settings.city) {
+                self.world_city_picker = CityPicker::new("");
+                self.show_world_city_modal = true;
+            }
+            self.timezone_state = Some(state);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Modals
+    // -----------------------------------------------------------------------
+
+    fn draw_modals(&mut self, ctx: &egui::Context) {
+        let pal = self.pal;
+        let lang = self.settings.language.clone();
+
         if self.show_settings {
             if self.settings_state.is_none() {
                 self.settings_state = Some(SettingsState::new(
@@ -937,7 +2023,8 @@ impl SalahApp {
                 ));
             }
             let mut state = self.settings_state.take().unwrap();
-            let action = dialogs::show_settings_window(ctx, &mut self.show_settings, &mut state);
+            let action =
+                dialogs::show_settings_modal(ctx, &mut self.show_settings, &mut state, &pal);
             match action {
                 SettingsAction::None => {
                     if self.show_settings {
@@ -946,129 +2033,86 @@ impl SalahApp {
                 }
                 SettingsAction::Cancel => {
                     self.show_settings = false;
+                    self.settings_state = None;
                 }
                 SettingsAction::Save(outcome) => {
                     self.show_settings = false;
+                    self.settings_state = None;
                     self.apply_settings(ctx, outcome);
                 }
             }
         }
 
-        // First-run welcome window
         if self.show_welcome {
-            if let Some(city) = dialogs::show_welcome_window(
+            if let Some(city) = dialogs::show_welcome_modal(
                 ctx,
                 &mut self.show_welcome,
                 &mut self.welcome_picker,
+                &mut self.settings.language,
+                &pal,
             ) {
                 self.settings.city = city;
                 save_settings(&self.settings);
+                self.reset_location_dependent_state();
                 self.loading = false;
                 self.load_prayer_times(ctx);
             }
         }
 
-        // Database refresh prompt
+        if self.show_city_modal {
+            if let Some(city) = dialogs::show_city_modal(
+                ctx,
+                &mut self.show_city_modal,
+                &mut self.city_picker_modal,
+                &lang,
+                &pal,
+            ) {
+                self.apply_city_change(ctx, city);
+            }
+        }
+
+        if self.show_world_city_modal {
+            if let Some(city) = dialogs::show_city_picker_modal(
+                ctx,
+                &mut self.show_world_city_modal,
+                &mut self.world_city_picker,
+                &lang,
+                &pal,
+                &tr(&lang, "add_city"),
+                &tr(&lang, "choose_city_sub"),
+            ) {
+                if let Some(state) = self.timezone_state.as_mut() {
+                    state.add_city(&city);
+                }
+            }
+        }
+
         if self.show_db_prompt {
-            let lang = self.settings.language.clone();
-            let mut open = true;
-            let mut yes = false;
-            let mut no = false;
-            egui::Window::new(tr(&lang, "refresh_db_prompt_title"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.label(tr(&lang, "refresh_db_prompt_msg"));
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(&lang, "refresh_db")).clicked() {
-                            yes = true;
-                        }
-                        if ui.button(tr(&lang, "cancel")).clicked() {
-                            no = true;
-                        }
-                    });
-                });
-            if yes {
-                self.show_db_prompt = false;
-                self.refresh_full_database(ctx);
-            } else if no || !open {
-                self.show_db_prompt = false;
+            let decision = dialogs::show_confirm_modal(
+                ctx,
+                &pal,
+                &lang,
+                ic::UPDATE,
+                &tr(&lang, "refresh_db_prompt_title"),
+                &tr(&lang, "refresh_db_prompt_msg"),
+                &tr(&lang, "refresh_db"),
+                &tr(&lang, "cancel"),
+            );
+            match decision {
+                Some(true) => {
+                    self.show_db_prompt = false;
+                    self.refresh_full_database(ctx);
+                }
+                Some(false) => {
+                    self.show_db_prompt = false;
+                }
+                None => {}
             }
         }
 
-        // Info modal
-        if let Some((title, body)) = self.info_modal.clone() {
-            let mut open = true;
-            let mut close = false;
-            egui::Window::new(title)
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.label(body);
-                    ui.add_space(10.0);
-                    if ui.button("OK").clicked() {
-                        close = true;
-                    }
-                });
-            if close || !open {
+        if let Some(info) = self.info_modal.clone() {
+            if dialogs::show_info_modal(ctx, &pal, &lang, info.icon, &info.title, &info.body) {
                 self.info_modal = None;
-            }
-        }
-
-        // Monthly calendar
-        if self.show_monthly {
-            if let Some(mut state) = self.monthly_state.take() {
-                views::show_monthly_window(
-                    ctx,
-                    &mut self.show_monthly,
-                    &self.settings.language,
-                    &mut state,
-                );
-                if self.show_monthly {
-                    self.monthly_state = Some(state);
-                }
-            } else {
-                self.show_monthly = false;
-            }
-        }
-
-        // Weekly schedule
-        if self.show_weekly {
-            if let Some(mut state) = self.weekly_state.take() {
-                views::show_weekly_window(
-                    ctx,
-                    &mut self.show_weekly,
-                    &self.settings.language,
-                    &mut state,
-                );
-                if self.show_weekly {
-                    self.weekly_state = Some(state);
-                }
-            } else {
-                self.show_weekly = false;
-            }
-        }
-
-        // Timezone comparison
-        if self.show_timezone {
-            if let Some(mut state) = self.timezone_state.take() {
-                views::show_timezone_window(
-                    ctx,
-                    &mut self.show_timezone,
-                    &self.settings.city,
-                    &self.settings.language,
-                    &mut state,
-                );
-                if self.show_timezone {
-                    self.timezone_state = Some(state);
-                }
-            } else {
-                self.show_timezone = false;
             }
         }
     }
@@ -1077,6 +2121,7 @@ impl SalahApp {
 impl eframe::App for SalahApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+
         // Day rollover
         let today_full = Local::now().format("%d/%m/%Y").to_string();
         if today_full != self.last_day {
@@ -1086,7 +2131,6 @@ impl eframe::App for SalahApp {
             self.hijri_loading = false;
             self.fetch_hijri();
         }
-        // Hijri refresh if date changed while running
         let hijri_date = Local::now().format("%d-%m-%Y").to_string();
         if hijri_date != self.last_hijri_date && !self.hijri_loading {
             self.fetch_hijri();
@@ -1103,8 +2147,10 @@ impl eframe::App for SalahApp {
         self.handle_worker_messages(&ctx);
         self.handle_tray_commands(&ctx);
         self.check_notifications();
-        self.draw_main_ui(ui, &ctx);
-        self.draw_dialogs(&ctx);
+
+        self.draw_sidebar(ui, &ctx);
+        self.draw_main(ui, &ctx);
+        self.draw_modals(&ctx);
         self.update_tray();
 
         ctx.request_repaint_after(Duration::from_millis(250));
@@ -1119,42 +2165,151 @@ impl Drop for SalahApp {
     }
 }
 
-fn menu_button(ui: &mut egui::Ui, text: &str) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(text).color(WHITE))
-            .fill(Color32::from_rgb(58, 107, 69))
-            .corner_radius(7),
-    )
-    .clicked()
+fn sidebar_location_card(
+    ui: &mut Ui,
+    pal: &Pal,
+    lang: &str,
+    city: &str,
+    country: &str,
+) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 68.0), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = resp.hovered();
+    let bg = if hovered {
+        with_alpha(pal.sidebar_ink, 26)
+    } else {
+        with_alpha(pal.sidebar_ink, 16)
+    };
+    painter.rect_filled(rect, 14.0, bg);
+    painter.rect_stroke(
+        rect,
+        14.0,
+        Stroke::new(1.0, with_alpha(pal.sidebar_ink, 20)),
+        StrokeKind::Inside,
+    );
+    let badge_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 12.0, rect.center().y - 17.0),
+        egui::vec2(34.0, 34.0),
+    );
+    painter.rect_filled(badge_rect, 10.0, with_alpha(pal.sidebar_accent, 38));
+    painter.text(
+        badge_rect.center(),
+        Align2::CENTER_CENTER,
+        ic::LOCATION,
+        icon_font(19.0),
+        pal.sidebar_accent,
+    );
+    paint_text(
+        &painter,
+        egui::pos2(rect.left() + 56.0, rect.center().y - 13.0),
+        Align2::LEFT_CENTER,
+        &tr(lang, "location").to_uppercase(),
+        font(Weight::SemiBold, 9.0, lang),
+        with_alpha(pal.sidebar_muted, 220),
+    );
+    let max_city_w = width - 56.0 - 26.0;
+    let galley = wrapped_galley(
+        &painter,
+        city,
+        font(Weight::SemiBold, 14.0, lang),
+        pal.sidebar_ink,
+        max_city_w,
+    );
+    painter.galley(
+        egui::pos2(rect.left() + 56.0, rect.center().y - 4.0),
+        galley,
+        pal.sidebar_ink,
+    );
+    paint_text(
+        &painter,
+        egui::pos2(rect.left() + 56.0, rect.center().y + 18.0),
+        Align2::LEFT_CENTER,
+        country,
+        font(Weight::Regular, 11.0, lang),
+        pal.sidebar_muted,
+    );
+    painter.text(
+        egui::pos2(rect.right() - 14.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        ic::CHEVRON_RIGHT,
+        icon_font(18.0),
+        with_alpha(pal.sidebar_muted, 220),
+    );
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn draw_error_banner(ui: &mut Ui, pal: &Pal, lang: &str, message: &str) {
+    Frame::NONE
+        .fill(pal.danger_soft)
+        .stroke(Stroke::new(1.0, with_alpha(pal.danger, 70)))
+        .corner_radius(14.0)
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icon_badge(
+                    ui,
+                    34.0,
+                    with_alpha(pal.danger, 28),
+                    pal.danger,
+                    ic::WARNING,
+                );
+                ui.vertical(|ui| {
+                    ui.label(rich(
+                        tr(lang, "error_title"),
+                        Weight::SemiBold,
+                        13.5,
+                        pal.danger,
+                        lang,
+                    ));
+                    ui.add_space(-4.0);
+                    ui.label(rich(message, Weight::Regular, 12.0, pal.ink_soft, lang));
+                });
+            });
+        });
+}
+
+fn hero_time_unit(
+    ui: &mut Ui,
+    lang: &str,
+    value: &str,
+    label: &str,
+    ink: Color32,
+    muted: Color32,
+    size: f32,
+) {
+    ui.vertical(|ui| {
+        ui.label(rich(value, Weight::Bold, size, ink, lang));
+        ui.add_space(-8.0);
+        ui.label(rich(label.to_uppercase(), Weight::Medium, 9.0, muted, lang));
+    });
+}
+
+fn hero_colon(ui: &mut Ui, pal: &Pal, size: f32) {
+    ui.add_space(4.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, size), Sense::hover());
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        ":",
+        font(Weight::Bold, size * 0.76, "en"),
+        with_alpha(pal.hero_ink, 150),
+    );
+}
+
+fn split_hms(total_secs: i64) -> (i64, i64, i64) {
+    let secs = total_secs.max(0);
+    (secs / 3600, (secs % 3600) / 60, secs % 60)
 }
 
 fn format_hms(total_secs: i64) -> String {
-    let secs = total_secs.max(0);
-    let h = secs / 3600;
-    let m = (secs % 3600) / 60;
-    let s = secs % 60;
+    let (h, m, s) = split_hms(total_secs);
     format!("{h:02}:{m:02}:{s:02}")
 }
 
-fn setup_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "noto_arabic".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/NotoSansArabic-Regular.ttf"
-        ))),
-    );
-    fonts
-        .families
-        .entry(egui::FontFamily::Proportional)
-        .or_default()
-        .push("noto_arabic".to_owned());
-    fonts
-        .families
-        .entry(egui::FontFamily::Monospace)
-        .or_default()
-        .push("noto_arabic".to_owned());
-    ctx.set_fonts(fonts);
+fn format_minutes(total_minutes: i32) -> String {
+    let m = total_minutes.rem_euclid(24 * 60);
+    format!("{:02}:{:02}", m / 60, m % 60)
 }
 
 fn fetch_hijri_blocking(date_str: &str) -> Option<HijriInfo> {

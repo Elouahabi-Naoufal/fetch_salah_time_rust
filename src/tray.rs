@@ -15,6 +15,7 @@ pub enum TrayCommand {
 pub struct TraySnapshot {
     pub city_name: String,
     pub date_line: String,
+    pub headline: String,
     pub prayer_lines: Vec<String>,
     pub next_line: String,
     pub countdown: String,
@@ -53,12 +54,7 @@ impl SalahTray {
         .into()
     }
 
-    fn action_item(
-        &self,
-        label: &str,
-        icon_name: &str,
-        command: TrayCommand,
-    ) -> MenuItem<Self> {
+    fn action_item(&self, label: &str, icon_name: &str, command: TrayCommand) -> MenuItem<Self> {
         let tx = self.cmd_tx.clone();
         StandardItem {
             label: label.to_string(),
@@ -78,6 +74,9 @@ impl ksni::Tray for SalahTray {
     }
 
     fn title(&self) -> String {
+        if !self.snapshot.headline.is_empty() {
+            return format!("🕌 {}", self.snapshot.headline);
+        }
         let city = if self.snapshot.city_name.is_empty() {
             "Loading...".to_string()
         } else {
@@ -106,11 +105,13 @@ impl ksni::Tray for SalahTray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut items: Vec<MenuItem<Self>> = Vec::new();
         items.push(self.disabled_item(&self.title()));
-        items.push(MenuItem::Separator);
+        if !self.snapshot.city_name.is_empty() {
+            items.push(self.disabled_item(&format!("📍 {}", self.snapshot.city_name)));
+        }
         if !self.snapshot.date_line.is_empty() {
             items.push(self.disabled_item(&format!("📅 {}", self.snapshot.date_line)));
-            items.push(MenuItem::Separator);
         }
+        items.push(MenuItem::Separator);
         for line in &self.snapshot.prayer_lines {
             let tx = self.cmd_tx.clone();
             items.push(
@@ -141,11 +142,7 @@ impl ksni::Tray for SalahTray {
             "preferences-system",
             TrayCommand::ShowSettings,
         ));
-        items.push(self.action_item(
-            "🪟 Show Main Window",
-            "window-new",
-            TrayCommand::Show,
-        ));
+        items.push(self.action_item("🪟 Show Main Window", "window-new", TrayCommand::Show));
         items.push(MenuItem::Separator);
         items.push(self.action_item("❌ Quit", "application-exit", TrayCommand::Quit));
         items
