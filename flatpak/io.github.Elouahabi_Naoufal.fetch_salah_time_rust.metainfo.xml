@@ -39,6 +39,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.1" date="2026-12-30">
+      <description>
+        <p>Fall back cleanly to X11 when a stale Wayland display socket is present.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-30">
       <description>
         <p>Initial release with offline prayer times, tray support, notifications, Iqama settings and multilingual UI.</p>

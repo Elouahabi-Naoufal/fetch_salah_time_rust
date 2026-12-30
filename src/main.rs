@@ -101,7 +101,40 @@ fn release_lock() {
     let _ = fs::remove_file(lock_file_path());
 }
 
+/// winit prefers Wayland whenever `WAYLAND_DISPLAY` is set, even if that
+/// socket is stale or missing (for example when a Snap is started from an
+/// X11/XFCE session). Drop an unusable Wayland display so winit falls back
+/// to X11 instead of failing before a window can be created.
+fn prepare_display_environment() {
+    if std::env::var("WAYLAND_SOCKET")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Some(display) = std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .filter(|v| !v.is_empty())
+    else {
+        return;
+    };
+    let display_path = PathBuf::from(&display);
+    let socket_path = if display_path.is_absolute() {
+        display_path
+    } else if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
+        PathBuf::from(runtime_dir).join(display_path)
+    } else {
+        display_path
+    };
+    if UnixStream::connect(&socket_path).is_err() {
+        // SAFETY: called at the very start of main, before any threads exist.
+        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+    }
+}
+
 fn main() -> eframe::Result {
+    prepare_display_environment();
+
     // Telegram-style single instance: if another copy is already running
     // (even with its window hidden in the tray), just ask it to show up.
     if signal_existing_instance() {
@@ -177,6 +210,12 @@ fn main() -> eframe::Result {
 
         if let Err(err) = result {
             eprintln!("Window error: {err}");
+            if std::env::var_os("SUDO_USER").is_some() {
+                eprintln!(
+                    "Hint: run Salah Times as your normal desktop user without sudo \
+                     (for the snap: `snap run salah-times`)."
+                );
+            }
             break;
         }
 
