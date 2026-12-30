@@ -37,8 +37,29 @@
       <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/sidebar-collapsed.png</image>
       <caption>Collapsible sidebar and responsive layout</caption>
     </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-en-dark.png</image>
+      <caption>Dark theme dashboard</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/weekly-en.png</image>
+      <caption>Weekly prayer schedule</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/world-en.png</image>
+      <caption>Multi-city prayer time comparison</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/settings-en.png</image>
+      <caption>Language, city, Iqama and notification settings</caption>
+    </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.2" date="2026-12-30">
+      <description>
+        <p>Use the classic Salah Times app icon across the app, tray, launcher, Snap and AppImage, and refresh the screenshots.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-30">
       <description>
         <p>Fall back cleanly to X11 when a stale Wayland display socket is present.</p>

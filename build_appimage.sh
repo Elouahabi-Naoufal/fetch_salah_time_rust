@@ -17,16 +17,16 @@ echo "==> Preparing AppDir..."
 rm -rf "${APP_DIR}" "${OUT}"
 mkdir -p "${APP_DIR}/usr/bin"
 mkdir -p "${APP_DIR}/usr/share/applications"
-mkdir -p "${APP_DIR}/usr/share/icons/hicolor/scalable/apps"
 mkdir -p "${APP_DIR}/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "${APP_DIR}/usr/share/icons/hicolor/512x512/apps"
 
 cp "target/release/${BIN_NAME}" "${APP_DIR}/usr/bin/${APP_NAME}"
 chmod 755 "${APP_DIR}/usr/bin/${APP_NAME}"
 
-cp assets/salah-times.svg "${APP_DIR}/salah-times.svg"
-cp assets/salah-times.svg "${APP_DIR}/usr/share/icons/hicolor/scalable/apps/salah-times.svg"
-cp assets/salah-times.svg "${APP_DIR}/usr/share/icons/hicolor/256x256/apps/salah-times.svg"
-ln -sf salah-times.svg "${APP_DIR}/.DirIcon"
+cp assets/salah-times.png "${APP_DIR}/salah-times.png"
+cp assets/salah-times.png "${APP_DIR}/usr/share/icons/hicolor/512x512/apps/salah-times.png"
+cp assets/salah-times-256.png "${APP_DIR}/usr/share/icons/hicolor/256x256/apps/salah-times.png"
+ln -sf salah-times.png "${APP_DIR}/.DirIcon"
 
 cat > "${APP_DIR}/salah-times.desktop" <<'DESKTOP'
 [Desktop Entry]

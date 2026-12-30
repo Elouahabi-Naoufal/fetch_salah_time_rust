@@ -1,7 +1,7 @@
 name: salah-times
 title: Salah Times
 base: core24
-version: '0.1.1'
+version: '0.1.2'
 summary: Prayer times companion with tray support
 contact: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
 issues: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
@@ -53,7 +53,8 @@ parts:
     override-build: |
       craftctl default
       install -Dm755 "$CRAFT_PART_INSTALL/bin/fetch_salah_time" "$CRAFT_PART_INSTALL/bin/SalahTimes"
-      install -Dm644 "$CRAFT_PROJECT_DIR/assets/salah-times.svg" "$CRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/salah-times.svg"
+      install -Dm644 "$CRAFT_PROJECT_DIR/assets/salah-times.png" "$CRAFT_PART_INSTALL/share/icons/hicolor/512x512/apps/salah-times.png"
+      install -Dm644 "$CRAFT_PROJECT_DIR/assets/salah-times-256.png" "$CRAFT_PART_INSTALL/share/icons/hicolor/256x256/apps/salah-times.png"
       install -Dm644 "$CRAFT_PROJECT_DIR/LICENSE" "$CRAFT_PART_INSTALL/share/doc/salah-times/LICENSE"
 
 apps:
