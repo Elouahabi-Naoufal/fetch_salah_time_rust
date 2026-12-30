@@ -48,8 +48,8 @@ The script builds the release binary, creates the AppDir with the same icon/desk
 ### Flatpak & Snap
 
 ```bash
-# Flatpak (local test build; requires flatpak-builder + org.freedesktop.Sdk.Extension.rust-stable//25.08)
-flatpak-builder --user --install --force-clean flatpak/build flatpak/io.github.Elouahabi_Naoufal.SalahTimes.yml
+# Flatpak (local test build; requires flatpak-builder + org.freedesktop.Sdk.Extension.rust-stable//26.08)
+flatpak-builder --user --install --force-clean flatpak/build flatpak/io.github.Elouahabi_Naoufal.fetch_salah_time_rust.yml
 
 # Snap (Ubuntu 24.04 or snapcraft managed environment)
 snapcraft pack --destructive-mode

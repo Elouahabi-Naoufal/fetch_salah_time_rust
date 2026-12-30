@@ -2,10 +2,10 @@
 Name=Salah Times
 Comment=Modern prayer times app with tray support
 Exec=SalahTimes
-Icon=io.github.Elouahabi_Naoufal.SalahTimes
+Icon=io.github.Elouahabi_Naoufal.fetch_salah_time_rust
 Terminal=false
 Type=Application
 Categories=Utility;
 Keywords=prayer;islam;salah;times;qibla;ramadan;
 StartupNotify=true
-StartupWMClass=io.github.Elouahabi_Naoufal.SalahTimes
+StartupWMClass=io.github.Elouahabi_Naoufal.fetch_salah_time_rust

@@ -61,7 +61,7 @@ apps:
     command: bin/SalahTimes
     environment:
       XKB_CONFIG_ROOT: $SNAP/usr/share/X11/xkb
-    common-id: io.github.Elouahabi_Naoufal.SalahTimes
+    common-id: io.github.Elouahabi_Naoufal.fetch_salah_time_rust
     plugs:
       - network
       - desktop

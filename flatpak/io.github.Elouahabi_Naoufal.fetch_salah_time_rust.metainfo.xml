@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.Elouahabi_Naoufal.SalahTimes</id>
+  <id>io.github.Elouahabi_Naoufal.fetch_salah_time_rust</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Salah Times</name>
@@ -20,7 +20,7 @@
       <li>Light and dark themes with a responsive, collapsible sidebar layout.</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.Elouahabi_Naoufal.SalahTimes.desktop</launchable>
+  <launchable type="desktop-id">io.github.Elouahabi_Naoufal.fetch_salah_time_rust.desktop</launchable>
   <url type="homepage">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust</url>
   <url type="bugtracker">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues</url>
   <url type="vcs-browser">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust</url>
