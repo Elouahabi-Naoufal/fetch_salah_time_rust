@@ -1,7 +1,7 @@
 name: salah-times
 title: Salah Times
 base: core24
-version: '0.1.2'
+version: '0.1.3'
 summary: Prayer times companion with tray support
 contact: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
 issues: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues

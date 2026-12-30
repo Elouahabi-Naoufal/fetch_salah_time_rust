@@ -55,6 +55,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.3" date="2026-12-30">
+      <description>
+        <p>Use the original green arch Salah Times icon across the app, tray, launcher, Snap and AppImage.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-30">
       <description>
         <p>Use the classic Salah Times app icon across the app, tray, launcher, Snap and AppImage, and refresh the screenshots.</p>

@@ -50,7 +50,7 @@ cargo run
 
 ### AppImage
 
-The repository includes `assets/salah-times.png` and a reproducible `build_appimage.sh` script:
+The repository includes `assets/salah-times.png` (the classic green arch icon) and a reproducible `build_appimage.sh` script:
 
 ```bash
 ./build_appimage.sh
