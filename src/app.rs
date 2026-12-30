@@ -2171,14 +2171,6 @@ impl eframe::App for SalahApp {
             self.fetch_hijri();
         }
 
-        if self.tray_handle.is_some()
-            && !self.quitting
-            && ctx.input(|i| i.viewport().close_requested())
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        }
-
         self.handle_worker_messages(&ctx);
         self.handle_tray_commands(&ctx);
         self.check_notifications();

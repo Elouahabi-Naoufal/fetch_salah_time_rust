@@ -60,11 +60,17 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
-    let result = eframe::run_native(
+    struct LockGuard;
+    impl Drop for LockGuard {
+        fn drop(&mut self) {
+            release_lock();
+        }
+    }
+    let _lock_guard = LockGuard;
+
+    eframe::run_native(
         "Salah Times",
         options,
         Box::new(|cc| Ok(Box::new(app::SalahApp::new(cc)))),
-    );
-    release_lock();
-    result
+    )
 }
