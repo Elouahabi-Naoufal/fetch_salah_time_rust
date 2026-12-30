@@ -79,6 +79,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.4" date="2026-12-30">
+      <description>
+        <p>Refresh the app icon with the new emerald-and-gold arch emblem across the window, tray, launcher, Snap and AppImage.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-30">
       <description>
         <p>Use the original green arch Salah Times icon across the app, tray, launcher, Snap and AppImage.</p>
