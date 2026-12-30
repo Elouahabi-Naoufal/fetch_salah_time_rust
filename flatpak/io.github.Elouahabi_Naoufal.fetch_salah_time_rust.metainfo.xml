@@ -16,7 +16,7 @@
       <li>Monthly calendar, weekly schedule and multi-city timezone comparison.</li>
       <li>English, Arabic and French interface with proper Arabic bidi typography.</li>
       <li>Per-prayer Iqama delays, desktop notifications, sound reminders and snooze.</li>
-      <li>Telegram-style tray support: closing the window keeps the tray and background reminders running; clicking the desktop entry reopens the window.</li>
+      <li>Tray-aware background mode: closing the window keeps the tray and background reminders running when a StatusNotifierItem host is available, exits cleanly when it is not, and restores the window with a warning if the tray disappears.</li>
       <li>Light and dark themes with a responsive, collapsible sidebar layout.</li>
     </ul>
   </description>
@@ -79,6 +79,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.5" date="2026-12-30">
+      <description>
+        <p>Detect tray availability through StatusNotifierItem callbacks: closing the window now exits safely when no tray host is available, restores the window with a warning if the tray disappears while hidden, recovers automatically when a host returns, and shows live tray diagnostics in Settings (English, Arabic and French).</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-30">
       <description>
         <p>Refresh the app icon with the new emerald-and-gold arch emblem across the window, tray, launcher, Snap and AppImage.</p>

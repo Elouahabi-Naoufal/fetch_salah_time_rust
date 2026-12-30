@@ -1,7 +1,7 @@
 name: salah-times
 title: Salah Times
 base: core24
-version: '0.1.4'
+version: '0.1.5'
 summary: Prayer times companion with tray support
 contact: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
 issues: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
@@ -16,8 +16,10 @@ description: |
   * Monthly calendar, weekly schedule and multi-city timezone comparison.
   * English, Arabic and French interface with proper Arabic bidi typography.
   * Per-prayer Iqama delays, desktop notifications, sound reminders and snooze.
-  * Telegram-style tray support: closing the window keeps the tray and background
-    reminders running; clicking the desktop entry reopens the window.
+  * Telegram-style tray support when a StatusNotifierItem host is available:
+    closing the window keeps the tray and background reminders running, while
+    desktops without a tray host exit cleanly instead of hiding the app;
+    clicking the desktop entry reopens the window.
   * Light and dark themes with a responsive, collapsible sidebar layout.
 
 icon: snap/gui/salah-times.png

@@ -14,10 +14,11 @@ use crate::design::ic;
 use crate::design::{
     self, BtnKind, Pal, Weight, button, font, icon_badge, icon_font, icon_rich, modal_backdrop,
     modal_frame, paint_text, rich, search_field, section_label, stepper, text_galley,
-    toggle_switch, with_alpha, wrapped_galley,
+    toggle_switch, with_alpha, wrap_text, wrapped_galley,
 };
 use crate::notify;
 use crate::translations::{tr, tr_city, tr_prayer};
+use crate::tray::{TrayStatus, TrayUnavailableReason};
 
 pub const LANGUAGES: [(&str, &str); 3] = [("en", "English"), ("ar", "العربية"), ("fr", "Français")];
 pub const PRAYERS: [&str; 5] = ["Fajr", "Dohr", "Asr", "Maghreb", "Isha"];
@@ -402,6 +403,7 @@ pub struct SettingsState {
     pub iqama: HashMap<String, i64>,
     pub notifications: NotificationSettings,
     pub status: Option<String>,
+    pub tray_status: TrayStatus,
 }
 
 impl SettingsState {
@@ -409,6 +411,7 @@ impl SettingsState {
         settings: &Settings,
         iqama: &HashMap<String, i64>,
         notifications: &NotificationSettings,
+        tray_status: TrayStatus,
     ) -> Self {
         Self {
             lang: settings.language.clone(),
@@ -417,7 +420,25 @@ impl SettingsState {
             iqama: iqama.clone(),
             notifications: notifications.clone(),
             status: None,
+            tray_status,
         }
+    }
+}
+
+pub fn tray_status_description(lang: &str, status: &TrayStatus) -> (String, String) {
+    match status {
+        TrayStatus::Available => (tr(lang, "tray_available"), tr(lang, "tray_available_desc")),
+        TrayStatus::Unavailable(TrayUnavailableReason::NoWatcher) => (
+            tr(lang, "tray_no_watcher"),
+            tr(lang, "tray_no_watcher_desc"),
+        ),
+        TrayStatus::Unavailable(TrayUnavailableReason::NoHost) => {
+            (tr(lang, "tray_no_host"), tr(lang, "tray_no_host_desc"))
+        }
+        TrayStatus::Unavailable(TrayUnavailableReason::Other(detail)) => (
+            tr(lang, "tray_failed"),
+            tr(lang, "tray_failed_desc").replacen("{}", detail, 1),
+        ),
     }
 }
 
@@ -565,6 +586,37 @@ fn language_card(
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+fn tray_status_card(ui: &mut Ui, pal: &Pal, lang: &str, status: &TrayStatus) {
+    let (title, desc) = tray_status_description(lang, status);
+    let (glyph, fg, bg) = if status.is_available() {
+        (ic::CHECK_CIRCLE, pal.success, pal.primary_soft)
+    } else {
+        (ic::WARNING, pal.danger, pal.danger_soft)
+    };
+    egui::Frame::NONE
+        .fill(pal.surface_alt)
+        .corner_radius(12.0)
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                icon_badge(ui, 36.0, bg, fg, glyph);
+                ui.vertical(|ui| {
+                    let desc = wrap_text(
+                        ui.painter(),
+                        &desc,
+                        font(Weight::Regular, 11.5, lang),
+                        pal.ink_muted,
+                        (ui.available_width() - 2.0).max(80.0),
+                    );
+                    ui.label(rich(title, Weight::SemiBold, 14.0, pal.ink, lang));
+                    ui.add_space(-4.0);
+                    ui.label(rich(desc, Weight::Regular, 11.5, pal.ink_muted, lang));
+                });
+            });
+        });
+}
+
 fn settings_general_tab(ui: &mut Ui, pal: &Pal, state: &mut SettingsState) {
     section_label(ui, pal, &state.lang, &tr(&state.lang, "language"));
     ui.add_space(-2.0);
@@ -584,6 +636,10 @@ fn settings_general_tab(ui: &mut Ui, pal: &Pal, state: &mut SettingsState) {
     section_label(ui, pal, &state.lang, &tr(&state.lang, "select_country"));
     ui.add_space(2.0);
     picker_ui(ui, &mut state.picker, &state.lang, pal, 212.0);
+    ui.add_space(12.0);
+    section_label(ui, pal, &state.lang, &tr(&state.lang, "tray_status"));
+    ui.add_space(2.0);
+    tray_status_card(ui, pal, &state.lang, &state.tray_status);
 }
 
 fn prayer_badge(ui: &mut Ui, pal: &Pal, index: usize, size: f32) {
@@ -1337,6 +1393,13 @@ pub fn show_confirm_modal(
             egui::Frame::NONE
                 .inner_margin(Margin::symmetric(28, 6))
                 .show(ui, |ui| {
+                    let body = wrap_text(
+                        ui.painter(),
+                        body,
+                        font(Weight::Regular, 13.5, lang),
+                        pal.ink_soft,
+                        (ui.available_width() - 2.0).max(80.0),
+                    );
                     ui.label(rich(body, Weight::Regular, 13.5, pal.ink_soft, lang));
                 });
             let spacer = (ui.available_height() - 71.0).max(0.0);
@@ -1421,6 +1484,13 @@ pub fn show_info_modal(
             egui::Frame::NONE
                 .inner_margin(Margin::symmetric(28, 6))
                 .show(ui, |ui| {
+                    let body = wrap_text(
+                        ui.painter(),
+                        body,
+                        font(Weight::Regular, 13.5, lang),
+                        pal.ink_soft,
+                        (ui.available_width() - 2.0).max(80.0),
+                    );
                     ui.label(rich(body, Weight::Regular, 13.5, pal.ink_soft, lang));
                 });
             let spacer = (ui.available_height() - 71.0).max(0.0);

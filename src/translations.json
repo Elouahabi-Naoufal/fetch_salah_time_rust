@@ -178,7 +178,18 @@
     "expand_sidebar": "Expand sidebar",
     "time_left": "Time left",
     "no_prayer_data": "No prayer data",
-    "tray_settings": "⚙ Settings"
+    "tray_settings": "⚙ Settings",
+    "tray_status": "System tray",
+    "tray_available": "Tray icon connected",
+    "tray_available_desc": "Closing the window keeps Salah Times running in the background.",
+    "tray_no_watcher": "No tray host detected",
+    "tray_no_watcher_desc": "Your desktop does not provide a StatusNotifierItem tray host. On GNOME enable the AppIndicator extension; on XFCE or MATE enable a Status Tray plugin. Closing the window will quit Salah Times.",
+    "tray_no_host": "Tray host not ready",
+    "tray_no_host_desc": "A tray watcher is running, but no panel is displaying tray icons yet. Closing the window will quit Salah Times.",
+    "tray_failed": "Tray service unavailable",
+    "tray_failed_desc": "The tray service could not connect to the desktop session: {}",
+    "tray_unavailable_title": "System tray unavailable",
+    "tray_unavailable_body": "Closing the window will quit Salah Times instead of hiding it. Install or enable a tray host (GNOME AppIndicator extension, XFCE/MATE Status Tray plugin, KDE/Cinnamon panel) and relaunch the app."
   },
   "ar": {
     "app_title": "مواقيت الصلاة",
@@ -359,7 +370,18 @@
     "expand_sidebar": "توسيع الشريط الجانبي",
     "time_left": "الوقت المتبقي",
     "no_prayer_data": "لا توجد بيانات للصلاة",
-    "tray_settings": "⚙ الإعدادات"
+    "tray_settings": "⚙ الإعدادات",
+    "tray_status": "شريط النظام",
+    "tray_available": "أيقونة شريط النظام متصلة",
+    "tray_available_desc": "إغلاق النافذة يبقي تطبيق مواقيت الصلاة يعمل في الخلفية.",
+    "tray_no_watcher": "لم يتم العثور على مضيف لشريط النظام",
+    "tray_no_watcher_desc": "سطح المكتب لا يوفّر مضيف شريط StatusNotifierItem. في GNOME فعّل إضافة AppIndicator، وفي XFCE أو MATE فعّل إضافة Status Tray. إغلاق النافذة سينهي تطبيق مواقيت الصلاة.",
+    "tray_no_host": "مضيف شريط النظام غير جاهز",
+    "tray_no_host_desc": "توجد خدمة مراقبة لشريط النظام، لكن لا توجد لوحة تعرض أيقوناته بعد. إغلاق النافذة سينهي تطبيق مواقيت الصلاة.",
+    "tray_failed": "خدمة شريط النظام غير متاحة",
+    "tray_failed_desc": "تعذّر على خدمة شريط النظام الاتصال بجلسة سطح المكتب: {}",
+    "tray_unavailable_title": "شريط النظام غير متاح",
+    "tray_unavailable_body": "إغلاق النافذة سينهي تطبيق مواقيت الصلاة بدلاً من إخفائه. ثبّت أو فعّل مضيف شريط نظام (إضافة AppIndicator في GNOME، أو إضافة Status Tray في XFCE/MATE، أو لوحة KDE/Cinnamon) ثم أعد تشغيل التطبيق."
   },
   "fr": {
     "app_title": "Horaires de Prière",
@@ -540,6 +562,17 @@
     "expand_sidebar": "Agrandir la barre latérale",
     "time_left": "Temps restant",
     "no_prayer_data": "Aucune donnée de prière",
-    "tray_settings": "⚙ Paramètres"
+    "tray_settings": "⚙ Paramètres",
+    "tray_status": "Zone de notification",
+    "tray_available": "Icône de la zone de notification connectée",
+    "tray_available_desc": "Fermer la fenêtre laisse Horaires de Prière s'exécuter en arrière-plan.",
+    "tray_no_watcher": "Aucun hôte de zone de notification détecté",
+    "tray_no_watcher_desc": "Votre bureau ne fournit pas d'hôte StatusNotifierItem. Sous GNOME, activez l'extension AppIndicator ; sous XFCE ou MATE, activez le greffon Status Tray. Fermer la fenêtre quittera Horaires de Prière.",
+    "tray_no_host": "Hôte de la zone de notification non prêt",
+    "tray_no_host_desc": "Un service de zone de notification fonctionne, mais aucun panneau n'affiche encore d'icônes. Fermer la fenêtre quittera Horaires de Prière.",
+    "tray_failed": "Service de zone de notification indisponible",
+    "tray_failed_desc": "Le service de zone de notification n'a pas pu se connecter à la session du bureau : {}",
+    "tray_unavailable_title": "Zone de notification indisponible",
+    "tray_unavailable_body": "Fermer la fenêtre quittera Horaires de Prière au lieu de la masquer. Installez ou activez un hôte de zone de notification (extension AppIndicator sous GNOME, greffon Status Tray sous XFCE/MATE, panneau KDE/Cinnamon), puis relancez l'application."
   }
 }

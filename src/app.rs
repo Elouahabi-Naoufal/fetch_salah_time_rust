@@ -28,10 +28,11 @@ use crate::design::{
 use crate::dialogs::{self, CityPicker, PRAYER_ICONS, PRAYERS, SettingsAction, SettingsState};
 use crate::notify;
 use crate::translations::{tr, tr_city, tr_day, tr_month, tr_prayer};
-use crate::tray::{SalahTray, TrayCommand, TraySnapshot};
+use crate::tray::{TrayCommand, TrayService, TraySnapshot, TrayStatus};
 use crate::types::PrayerTimes;
 use crate::views::{self, MonthlyState, TimezoneState, WeeklyState};
-use ksni::blocking::{Handle as TrayHandle, TrayMethods as _};
+
+const TRAY_NOTICE_DELAY: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum View {
@@ -143,8 +144,11 @@ pub struct SalahApp {
     db_day_counter: u32,
     tracker: NotificationTracker,
     last_day: String,
-    tray_handle: Option<TrayHandle<SalahTray>>,
+    tray: TrayService,
     tray_rx: Receiver<TrayCommand>,
+    last_tray_status: TrayStatus,
+    tray_unavailable_since: Option<Instant>,
+    tray_notice_pending: bool,
     ipc_rx: Receiver<()>,
     last_tray_update: Instant,
     quitting: bool,
@@ -167,16 +171,17 @@ impl SalahApp {
         let db_day_counter = config::get_day_counter();
         let (tx, rx) = channel();
         let (tray_tx, tray_rx) = channel();
-        let tray = SalahTray::new(tray_tx);
-        let tray_handle = if std::env::var_os("FLATPAK_ID").is_some() {
-            // Flatpak's sandbox cannot own org.kde.StatusNotifierItem-* names.
-            tray.assume_sni_available(true)
-                .disable_dbus_name(true)
-                .spawn()
-                .ok()
+        let tray = TrayService::spawn(tray_tx);
+        let last_tray_status = tray.status();
+        let tray_unavailable_since = if last_tray_status.is_available() {
+            None
         } else {
-            tray.assume_sni_available(true).spawn().ok()
+            Some(Instant::now())
         };
+        let tray_notice_pending = !last_tray_status.is_available();
+        if tray_notice_pending {
+            eprintln!("Salah Times: tray unavailable at startup: {last_tray_status:?}");
+        }
 
         let mut app = Self {
             welcome_picker: CityPicker::new(&settings.city),
@@ -211,8 +216,11 @@ impl SalahApp {
             db_day_counter,
             tracker: NotificationTracker::new(),
             last_day: Local::now().format("%d/%m/%Y").to_string(),
-            tray_handle,
+            tray,
             tray_rx,
+            last_tray_status,
+            tray_unavailable_since,
+            tray_notice_pending,
             ipc_rx,
             last_tray_update: Instant::now(),
             quitting: false,
@@ -716,6 +724,7 @@ impl SalahApp {
                             &self.settings,
                             &self.iqama,
                             &self.notifications,
+                            self.tray.status(),
                         ));
                     }
                     self.show_settings = true;
@@ -870,15 +879,13 @@ impl SalahApp {
     }
 
     fn update_tray(&mut self) {
-        let Some(handle) = self.tray_handle.as_ref() else {
-            return;
-        };
-        if self.last_tray_update.elapsed() < Duration::from_millis(900) {
+        if !self.tray.is_available() || self.last_tray_update.elapsed() < Duration::from_millis(900)
+        {
             return;
         }
         self.last_tray_update = Instant::now();
         let snapshot = self.build_tray_snapshot();
-        let _ = handle.update(|tray| tray.apply(snapshot));
+        self.tray.update(snapshot);
     }
 
     fn reset_location_dependent_state(&mut self) {
@@ -1215,6 +1222,7 @@ impl SalahApp {
                 &self.settings,
                 &self.iqama,
                 &self.notifications,
+                self.tray.status(),
             ));
             self.show_settings = true;
         }
@@ -2097,12 +2105,17 @@ impl SalahApp {
         let lang = self.settings.language.clone();
 
         if self.show_settings {
+            let tray_status = self.tray.status();
             if self.settings_state.is_none() {
                 self.settings_state = Some(SettingsState::new(
                     &self.settings,
                     &self.iqama,
                     &self.notifications,
+                    tray_status,
                 ));
+            }
+            if let Some(state) = self.settings_state.as_mut() {
+                state.tray_status = self.tray.status();
             }
             let mut state = self.settings_state.take().unwrap();
             let action =
@@ -2201,6 +2214,51 @@ impl SalahApp {
 }
 
 impl SalahApp {
+    fn sync_tray_status(&mut self, ctx: &egui::Context, window_open: bool) {
+        let status = self.tray.status();
+        if status != self.last_tray_status {
+            let was_available = self.last_tray_status.is_available();
+            eprintln!("Salah Times: tray status: {status:?}");
+            self.last_tray_status = status.clone();
+            if status.is_available() {
+                self.tray_unavailable_since = None;
+                self.tray_notice_pending = false;
+                if !was_available {
+                    self.last_tray_update = Instant::now();
+                    let snapshot = self.build_tray_snapshot();
+                    self.tray.update(snapshot);
+                }
+            } else {
+                self.tray_unavailable_since = Some(Instant::now());
+                if was_available {
+                    self.tray_notice_pending = true;
+                }
+            }
+        }
+
+        if status.is_available() || !self.tray_notice_pending || self.show_welcome {
+            return;
+        }
+        let Some(since) = self.tray_unavailable_since else {
+            return;
+        };
+        if since.elapsed() < TRAY_NOTICE_DELAY || self.info_modal.is_some() {
+            return;
+        }
+
+        self.tray_notice_pending = false;
+        let lang = self.settings.language.clone();
+        let (_, body) = dialogs::tray_status_description(&lang, &status);
+        self.info_modal = Some(InfoModal {
+            icon: ic::WARNING,
+            title: tr(&lang, "tray_unavailable_title"),
+            body,
+        });
+        if !window_open {
+            self.request_window_show(ctx, false);
+        }
+    }
+
     /// Background work shared by the open window and the tray-only mode:
     /// timers, background workers, tray/IPC commands, notifications and updates.
     fn tick(&mut self, ctx: &egui::Context, window_open: bool) {
@@ -2218,11 +2276,12 @@ impl SalahApp {
             self.fetch_hijri();
         }
 
+        self.sync_tray_status(ctx, window_open);
         if window_open
             && ctx.input(|i| i.viewport().close_requested())
-            && self.tray_handle.is_none()
+            && !self.last_tray_status.is_available()
         {
-            // No tray host available: closing the window exits the app normally.
+            // No usable tray: closing the window exits instead of hiding it forever.
             self.quitting = true;
         }
 
@@ -2273,9 +2332,7 @@ impl eframe::App for AppShell {
 
 impl Drop for SalahApp {
     fn drop(&mut self) {
-        if let Some(handle) = self.tray_handle.take() {
-            handle.shutdown().wait();
-        }
+        self.tray.shutdown();
     }
 }
 

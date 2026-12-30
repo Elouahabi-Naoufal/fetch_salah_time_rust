@@ -559,6 +559,43 @@ pub fn wrapped_galley(
     painter.layout_job(job)
 }
 
+/// Wrap prose into logical lines that fit `wrap_width`, using the app's bidi
+/// layout to measure each candidate line. Feeding the returned string to
+/// `rich()` with explicit newlines keeps RTL paragraphs in reading order when
+/// egui would otherwise wrap the pre-reordered visual runs backwards.
+pub fn wrap_text(
+    painter: &Painter,
+    text: &str,
+    font_id: FontId,
+    color: Color32,
+    wrap_width: f32,
+) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let candidate = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            let width = text_galley(painter, &candidate, font_id.clone(), color)
+                .size()
+                .x;
+            if !line.is_empty() && width > wrap_width {
+                lines.push(std::mem::take(&mut line));
+                line.push_str(word);
+            } else {
+                line = candidate;
+            }
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    lines.join("\n")
+}
+
 /// Drop-in replacement for `Painter::text` that respects Arabic bidi order.
 pub fn paint_text(
     painter: &Painter,

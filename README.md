@@ -15,8 +15,8 @@ A native Rust port of the PyQt5 **fetch_salah_time** desktop application for pra
 - **Views** — Today, Monthly Calendar, Weekly Schedule, and Multi-City Timezone comparison.
 - **Settings** — language, default city, Iqama delays per prayer (0–60 min), per-prayer notification toggles and repeat counts, sound, snooze, and notification interval.
 - **Notifications** — desktop notifications via `notify-send` with `paplay` alarm sound, including repeated reminders.
-- **Telegram-style background tray** — closing the window destroys only the native window (generically, on X11, Wayland, GNOME, KDE, etc.) while the app, tray icon, countdown, notifications and background updates keep running. Launching the desktop entry again — or choosing **Show Main Window** in the tray — signals the running instance over a local socket and recreates the window from the persistent state; **Quit** in the tray fully exits the app, removes the tray icon, and releases the single-instance lock.
-- **Smart system tray** — StatusNotifierItem tray (`ksni`) with an embedded app icon, a live panel label next to the icon (via `XAyatanaLabel`, supported by the GNOME AppIndicator extension) and fully localized menu/tooltips. The label shows the next prayer and time left (e.g. `Fajr · 02:15:00`); while the Adhan has been called but the Iqama has not arrived yet, it shows the current prayer's Iqama time and countdown instead (`Maghrib · Iqama 17:33 · 00:05:12`); once Iqama has passed it returns to the next prayer.
+- **Telegram-style background tray with safe fallback** — when a StatusNotifierItem host is actually available, closing the window destroys only the native window (on X11, Wayland, GNOME, KDE, Cinnamon, XFCE, MATE and similar desktops) while the app, tray icon, countdown, notifications and background updates keep running. Launching the desktop entry again — or choosing **Show Main Window** in the tray — signals the running instance over a local socket and recreates the window from the persistent state; **Quit** in the tray fully exits the app, removes the tray icon, and releases the single-instance lock. Without a usable tray host, closing the window exits normally instead of hiding the app, and Settings shows the detected tray state; if the tray disappears while the window is hidden, the window is restored with a warning.
+- **Smart system tray** — StatusNotifierItem tray (`ksni`) with an embedded app icon, live watcher/host detection, automatic recovery when a tray host starts or returns, a live panel label next to the icon (via `XAyatanaLabel`, supported by the GNOME AppIndicator extension) and fully localized menu/tooltips. The label shows the next prayer and time left (e.g. `Fajr · 02:15:00`); while the Adhan has been called but the Iqama has not arrived yet, it shows the current prayer's Iqama time and countdown instead (`Maghrib · Iqama 17:33 · 00:05:12`); once Iqama has passed it returns to the next prayer.
 - **Single-instance lock + IPC** — `~/.salah_times/app.lock` and `~/.salah_times/app.sock` prevent multiple running copies and let a new launch reopen the existing background instance.
 
 ## Screenshots
@@ -49,7 +49,7 @@ A native Rust port of the PyQt5 **fetch_salah_time** desktop application for pra
 
 ## Build & Run
 
-Requirements: Rust toolchain (edition 2024, `rustc` 1.89+), Linux desktop with OpenGL and a system tray/StatusNotifierItem host. SQLite is bundled via `rusqlite`, and TLS via `rustls`; no system SQLite/OpenSSL dev packages are required.
+Requirements: Rust toolchain (edition 2024, `rustc` 1.89+), and a Linux desktop with OpenGL. A StatusNotifierItem tray host (KDE/Cinnamon panel, GNOME AppIndicator extension, or XFCE/MATE Status Tray plugin) enables background tray mode; without one Salah Times runs normally and exits cleanly when its window is closed. SQLite is bundled via `rusqlite`, and TLS via `rustls`; no system SQLite/OpenSSL dev packages are required.
 
 ```bash
 cargo build --release
@@ -64,7 +64,7 @@ cargo run
 
 ### AppImage
 
-The repository includes `assets/salah-times.png` (the classic green arch icon) and a reproducible `build_appimage.sh` script:
+The repository includes `assets/salah-times.png` (the emerald arch icon) and a reproducible `build_appimage.sh` script:
 
 ```bash
 ./build_appimage.sh
