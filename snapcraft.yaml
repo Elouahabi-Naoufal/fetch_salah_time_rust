@@ -1,7 +1,7 @@
 name: salah-times
 title: Salah Times
 base: core24
-version: '0.1.5'
+version: '0.1.6'
 summary: Prayer times companion with tray support
 contact: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
 issues: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
@@ -19,7 +19,10 @@ description: |
   * Telegram-style tray support when a StatusNotifierItem host is available:
     closing the window keeps the tray and background reminders running, while
     desktops without a tray host exit cleanly instead of hiding the app;
-    clicking the desktop entry reopens the window.
+    clicking the desktop entry reopens the window. Tray icons use embedded
+    pixmaps so they render reliably on XFCE/Kali, Cinnamon, KDE and GNOME.
+  * Independent mini countdown bar with the next prayer or Iqama time when the
+    main window is hidden, for panels whose tray shows only an icon.
   * Light and dark themes with a responsive, collapsible sidebar layout.
 
 icon: snap/gui/salah-times.png

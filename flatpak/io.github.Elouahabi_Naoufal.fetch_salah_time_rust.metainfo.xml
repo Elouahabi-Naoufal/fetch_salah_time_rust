@@ -79,6 +79,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.6" date="2026-12-31">
+      <description>
+        <p>Use embedded tray pixmaps instead of an uninstalled theme icon name so tray icons appear reliably on XFCE/Kali and other hosts, and add an independent always-on-top mini countdown bar showing the next prayer or Iqama time when the main window is hidden (with a Settings toggle and a Quit action), since status tray plugins often display only the icon.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-30">
       <description>
         <p>Detect tray availability through StatusNotifierItem callbacks: closing the window now exits safely when no tray host is available, restores the window with a warning if the tray disappears while hidden, recovers automatically when a host returns, and shows live tray diagnostics in Settings (English, Arabic and French).</p>

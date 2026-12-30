@@ -132,6 +132,35 @@ fn prepare_display_environment() {
     }
 }
 
+/// Small always-on-top countdown bar shown while the main window is hidden.
+struct MiniShell {
+    core: Rc<RefCell<Option<app::SalahApp>>>,
+    icon: egui::TextureHandle,
+}
+
+impl eframe::App for MiniShell {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let close = match self.core.borrow_mut().as_mut() {
+            Some(app) => {
+                app.hidden_tick(ctx);
+                app.wants_window()
+            }
+            None => true,
+        };
+        if close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if let Some(app) = self.core.borrow_mut().as_mut() {
+            app.draw_mini_bar(ui, &ctx, &self.icon);
+        }
+        ctx.request_repaint_after(Duration::from_millis(250));
+    }
+}
+
 fn main() -> eframe::Result {
     prepare_display_environment();
 
@@ -239,6 +268,80 @@ fn main() -> eframe::Result {
         }
         if reopen_now {
             continue;
+        }
+
+        let mini = {
+            let slot = core.borrow();
+            slot.as_ref().and_then(|app| {
+                app.mini_bar_enabled().then(|| {
+                    (
+                        app.mini_window_position(),
+                        app::SalahApp::mini_window_size(),
+                    )
+                })
+            })
+        };
+        if let Some((pos, size)) = mini {
+            let icon = egui::IconData {
+                rgba: include_bytes!("../assets/app-icon-64.rgba").to_vec(),
+                width: 64,
+                height: 64,
+            };
+            let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "salah-times".to_string());
+            let options = eframe::NativeOptions {
+                viewport: egui::ViewportBuilder::default()
+                    .with_title("Salah Times")
+                    .with_app_id(app_id)
+                    .with_icon(icon)
+                    .with_inner_size(size)
+                    .with_resizable(false)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_always_on_top()
+                    .with_position(egui::pos2(pos[0], pos[1])),
+                ..Default::default()
+            };
+            let core_for_creator = core.clone();
+            let result = eframe::run_native(
+                "Salah Times",
+                options,
+                Box::new(move |cc| {
+                    if let Some(existing) = core_for_creator.borrow().as_ref() {
+                        existing.prepare_window(&cc.egui_ctx);
+                    }
+                    let icon = cc.egui_ctx.load_texture(
+                        "mini-icon",
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            [64, 64],
+                            include_bytes!("../assets/app-icon-64.rgba"),
+                        ),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    Ok(Box::new(MiniShell {
+                        core: core_for_creator.clone(),
+                        icon,
+                    }))
+                }),
+            );
+            if let Err(err) = result {
+                eprintln!("Mini countdown window error: {err}");
+            }
+            let mut slot = core.borrow_mut();
+            let Some(app) = slot.as_mut() else {
+                break;
+            };
+            if app.is_quitting() {
+                exit_app = true;
+            } else if app.take_show_request() {
+                reopen_now = true;
+            }
+            drop(slot);
+            if exit_app {
+                break;
+            }
+            if reopen_now {
+                continue;
+            }
         }
 
         let mut reopen = false;

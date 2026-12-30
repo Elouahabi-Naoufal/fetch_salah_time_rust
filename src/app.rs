@@ -33,6 +33,8 @@ use crate::types::PrayerTimes;
 use crate::views::{self, MonthlyState, TimezoneState, WeeklyState};
 
 const TRAY_NOTICE_DELAY: Duration = Duration::from_millis(1500);
+const MINI_BAR_WIDTH: f32 = 344.0;
+const MINI_BAR_HEIGHT: f32 = 44.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum View {
@@ -151,6 +153,8 @@ pub struct SalahApp {
     tray_notice_pending: bool,
     ipc_rx: Receiver<()>,
     last_tray_update: Instant,
+    monitor_size: [f32; 2],
+    mini_pos: Option<[f32; 2]>,
     quitting: bool,
     show_requested: bool,
 }
@@ -223,6 +227,8 @@ impl SalahApp {
             tray_notice_pending,
             ipc_rx,
             last_tray_update: Instant::now(),
+            monitor_size: [0.0, 0.0],
+            mini_pos: None,
             quitting: false,
             show_requested: false,
         };
@@ -698,6 +704,124 @@ impl SalahApp {
         self.tick(ctx, false);
     }
 
+    pub fn mini_bar_enabled(&self) -> bool {
+        self.settings.mini_bar
+    }
+
+    pub fn wants_window(&self) -> bool {
+        self.show_requested || self.quitting
+    }
+
+    /// Initial position for the compact countdown bar: just below the top
+    /// panel at the right edge of the primary monitor. The bar can be dragged.
+    pub fn mini_window_position(&self) -> [f32; 2] {
+        if let Some(pos) = self.mini_pos {
+            return pos;
+        }
+        let width = self.monitor_size[0];
+        if width > 0.0 {
+            [(width - MINI_BAR_WIDTH - 16.0).max(8.0), 48.0]
+        } else {
+            [40.0, 40.0]
+        }
+    }
+
+    pub fn mini_window_size() -> [f32; 2] {
+        [MINI_BAR_WIDTH, MINI_BAR_HEIGHT]
+    }
+
+    fn open_main_from_mini(&mut self) {
+        self.show_requested = true;
+    }
+
+    fn open_settings_from_mini(&mut self) {
+        self.settings_state = None;
+        self.show_settings = true;
+        self.show_requested = true;
+    }
+
+    /// Draw the compact always-on-top bar shown while the main window is
+    /// hidden. It displays the same localized next-prayer/Iqama label as the
+    /// tray label, independent of whether the desktop panel supports labels.
+    pub fn draw_mini_bar(&mut self, ui: &mut Ui, ctx: &egui::Context, icon: &egui::TextureHandle) {
+        let lang = self.settings.language.clone();
+        let snapshot = self.build_tray_snapshot();
+        let label = if snapshot.label.is_empty() {
+            "Salah Times".to_string()
+        } else {
+            snapshot.label.clone()
+        };
+        if let Some(rect) = ctx.input(|i| i.viewport().outer_rect) {
+            if rect.min.x.is_finite() && rect.min.y.is_finite() {
+                self.mini_pos = Some([rect.min.x, rect.min.y]);
+            }
+        }
+
+        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let painter = ui.painter_at(rect);
+        let bg = if resp.hovered() {
+            Color32::from_rgb(0x12, 0x3C, 0x30)
+        } else {
+            Color32::from_rgb(0x0A, 0x2C, 0x23)
+        };
+        let border = Color32::from_rgba_unmultiplied(0xD8, 0xB5, 0x74, 110);
+        let text_color = Color32::from_rgb(0xF4, 0xF0, 0xE7);
+        let badge_bg = Color32::from_rgb(0xF4, 0xF0, 0xE7);
+        painter.rect_filled(rect, 12.0, bg);
+        painter.rect_stroke(rect, 12.0, Stroke::new(1.0, border), StrokeKind::Inside);
+
+        let badge_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 10.0, rect.center().y - 14.0),
+            egui::vec2(28.0, 28.0),
+        );
+        painter.rect_filled(badge_rect, 8.0, badge_bg);
+        let icon_rect = badge_rect.shrink(3.0);
+        painter.image(
+            icon.id(),
+            icon_rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+
+        let text_x = badge_rect.right() + 10.0;
+        let text_w = (rect.right() - text_x - 12.0).max(40.0);
+        let mut size = 14.0;
+        let mut galley = design::text_galley(
+            &painter,
+            &label,
+            font(Weight::SemiBold, size, &lang),
+            text_color,
+        );
+        while galley.size().x > text_w && size > 10.0 {
+            size -= 0.5;
+            galley = design::text_galley(
+                &painter,
+                &label,
+                font(Weight::SemiBold, size, &lang),
+                text_color,
+            );
+        }
+        let galley_rect =
+            Align2::LEFT_CENTER.anchor_size(egui::pos2(text_x, rect.center().y), galley.size());
+        painter.galley(galley_rect.min, galley, text_color);
+
+        let tip = format!("{}\n{}", snapshot.tooltip, tr(&lang, "mini_hint"));
+        let resp = resp.on_hover_text(tip);
+        if resp.drag_started() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if resp.clicked() {
+            self.open_main_from_mini();
+        }
+        if resp.secondary_clicked() {
+            self.open_settings_from_mini();
+        }
+        if resp.middle_clicked() {
+            self.loading = false;
+            self.load_prayer_times(ctx);
+        }
+    }
+
     fn request_window_show(&mut self, ctx: &egui::Context, window_open: bool) {
         self.show_requested = true;
         if window_open {
@@ -913,6 +1037,7 @@ impl SalahApp {
         let city_changed = self.settings.city != outcome.city;
         self.settings.city = outcome.city;
         self.settings.language = outcome.language;
+        self.settings.mini_bar = outcome.mini_bar;
         save_settings(&self.settings);
         save_iqama(&outcome.iqama);
         save_notifications(&outcome.notifications);
@@ -2135,6 +2260,12 @@ impl SalahApp {
                     self.settings_state = None;
                     self.apply_settings(ctx, outcome);
                 }
+                SettingsAction::Quit => {
+                    self.show_settings = false;
+                    self.settings_state = None;
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
 
@@ -2296,6 +2427,11 @@ impl SalahApp {
     }
 
     fn window_tick(&mut self, ctx: &egui::Context) {
+        if let Some(monitor_size) = ctx.input(|i| i.viewport().monitor_size) {
+            if monitor_size.x > 0.0 && monitor_size.y > 0.0 {
+                self.monitor_size = [monitor_size.x, monitor_size.y];
+            }
+        }
         self.tick(ctx, true);
     }
 

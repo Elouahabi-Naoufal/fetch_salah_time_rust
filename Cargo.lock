@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "fetch_salah_time"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "dirs",

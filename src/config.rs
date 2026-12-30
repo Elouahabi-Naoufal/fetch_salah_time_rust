@@ -56,6 +56,11 @@ pub struct Settings {
     pub theme: String,
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    /// Show a small always-on-top countdown bar while the main window is
+    /// hidden in the tray. This keeps the next prayer and countdown visible on
+    /// desktops whose tray host ignores panel labels.
+    #[serde(default = "default_true")]
+    pub mini_bar: bool,
 }
 
 fn default_city() -> String {
@@ -77,6 +82,7 @@ impl Default for Settings {
             language: default_language(),
             theme: default_theme(),
             sidebar_collapsed: false,
+            mini_bar: true,
         }
     }
 }

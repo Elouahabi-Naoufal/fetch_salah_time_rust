@@ -191,8 +191,11 @@ impl ksni::Tray for SalahTray {
         }
     }
 
+    /// Leave the theme icon name empty so every tray host uses the embedded
+    /// pixmaps. Some hosts prefer `IconName` whenever it is set and show no
+    /// icon at all when the name is not installed in their icon theme.
     fn icon_name(&self) -> String {
-        "salah-times".to_string()
+        String::new()
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
@@ -240,7 +243,6 @@ impl ksni::Tray for SalahTray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            icon_name: "salah-times".to_string(),
             title: self.title(),
             description: self.snapshot.tooltip.clone(),
             ..Default::default()
@@ -413,5 +415,17 @@ mod tests {
             status.current(),
             Some(TrayStatus::Unavailable(TrayUnavailableReason::NoWatcher))
         );
+    }
+
+    #[test]
+    fn tray_uses_embedded_pixmaps_without_a_theme_icon_name() {
+        let (tx, _rx) = channel();
+        let tray = SalahTray::new(tx, TrayStatusHandle::new());
+        assert_eq!(tray.icon_name(), "");
+        assert_eq!(tray.tool_tip().icon_name, "");
+        let pixmaps = tray.icon_pixmap();
+        assert!(pixmaps.iter().any(|icon| {
+            icon.width == 64 && icon.height == 64 && icon.data.len() == 64 * 64 * 4
+        }));
     }
 }
