@@ -726,7 +726,7 @@ impl SalahApp {
                 format!("{}: {} {}", tr(&lang, "next_prayer"), name, time)
             }
         } else {
-            "No prayer data".to_string()
+            tr(&lang, "no_prayer_data").to_string()
         };
         let countdown = if self.prayer_times.is_some() {
             self.countdown_to_next()
@@ -751,6 +751,34 @@ impl SalahApp {
         } else {
             String::new()
         };
+        // Compact summary for the panel label next to the tray icon.
+        let label = if let Some((current, iqama_at, remaining)) = active_iqama {
+            format!(
+                "{} · {} {} · {}",
+                tr_prayer(&lang, current),
+                tr(&lang, "iqama"),
+                format_minutes(iqama_at),
+                format_hms(remaining)
+            )
+        } else if let Some(p) = progress {
+            format!(
+                "{} · {}",
+                tr_prayer(&lang, p.next),
+                format_hms(p.remaining_secs)
+            )
+        } else {
+            String::new()
+        };
+        let label_guide = if lang == "ar" {
+            "المغرب · الإقامة 88:88 · 88:88:88".to_string()
+        } else {
+            "Maghrib · Iqama 88:88 · 88:88:88".to_string()
+        };
+        let rtl = lang == "ar";
+        let action_refresh = tr(&lang, "tray_refresh");
+        let action_settings = tr(&lang, "tray_settings");
+        let action_show = tr(&lang, "tray_show");
+        let action_quit = tr(&lang, "tray_quit");
         let iqama_line = match active_iqama {
             Some((current, iqama_at, remaining)) => format!(
                 "⏰ {} {} · {} · {}",
@@ -774,11 +802,18 @@ impl SalahApp {
             tooltip.push_str(&iqama_line);
             tooltip.push('\n');
         }
-        tooltip.push_str(&format!("Time left: {countdown}"));
+        tooltip.push_str(&format!("{}: {countdown}", tr(&lang, "time_left")));
         TraySnapshot {
             city_name,
             date_line,
             headline,
+            label,
+            label_guide,
+            rtl,
+            action_refresh,
+            action_settings,
+            action_show,
+            action_quit,
             prayer_lines,
             next_line,
             countdown,

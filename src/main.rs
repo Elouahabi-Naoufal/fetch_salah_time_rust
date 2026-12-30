@@ -45,12 +45,18 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    let icon = egui::IconData {
+        rgba: include_bytes!("../assets/app-icon-64.rgba").to_vec(),
+        width: 64,
+        height: 64,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Salah Times")
             .with_inner_size([1120.0, 800.0])
             .with_min_inner_size([540.0, 500.0])
-            .with_app_id("salah-times"),
+            .with_app_id("salah-times")
+            .with_icon(icon),
         ..Default::default()
     };
 

@@ -175,7 +175,10 @@
     "search_in_country": "Search in {}...",
     "tray_left": "{} left",
     "collapse_sidebar": "Collapse sidebar",
-    "expand_sidebar": "Expand sidebar"
+    "expand_sidebar": "Expand sidebar",
+    "time_left": "Time left",
+    "no_prayer_data": "No prayer data",
+    "tray_settings": "⚙ Settings"
   },
   "ar": {
     "app_title": "مواقيت الصلاة",
@@ -353,7 +356,10 @@
     "search_in_country": "ابحث في {}...",
     "tray_left": "متبقي {}",
     "collapse_sidebar": "طي الشريط الجانبي",
-    "expand_sidebar": "توسيع الشريط الجانبي"
+    "expand_sidebar": "توسيع الشريط الجانبي",
+    "time_left": "الوقت المتبقي",
+    "no_prayer_data": "لا توجد بيانات للصلاة",
+    "tray_settings": "⚙ الإعدادات"
   },
   "fr": {
     "app_title": "Horaires de Prière",
@@ -424,7 +430,7 @@
     "timezone_view": "Villes du monde",
     "view": "Affichage",
     "tray_show": "Afficher la fenêtre principale",
-    "tray_refresh": "Actualiser les horaires",
+    "tray_refresh": "↻ Actualiser les horaires",
     "tray_quit": "Quitter",
     "no_internet_title": "Pas de connexion Internet",
     "no_internet_msg": "Impossible de mettre à jour sans connexion Internet.\n\nBase actuelle :\n• {} villes\n• Du : {}\n• Au : {}",
@@ -531,6 +537,9 @@
     "search_in_country": "Rechercher dans {}...",
     "tray_left": "reste {}",
     "collapse_sidebar": "Réduire la barre latérale",
-    "expand_sidebar": "Agrandir la barre latérale"
+    "expand_sidebar": "Agrandir la barre latérale",
+    "time_left": "Temps restant",
+    "no_prayer_data": "Aucune donnée de prière",
+    "tray_settings": "⚙ Paramètres"
   }
 }

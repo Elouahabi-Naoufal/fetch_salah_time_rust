@@ -1,7 +1,7 @@
 use std::sync::mpsc::Sender;
 
 use ksni::menu::StandardItem;
-use ksni::{MenuItem, ToolTip};
+use ksni::{Icon, MenuItem, TextDirection, ToolTip};
 
 #[derive(Clone, Copy, Debug)]
 pub enum TrayCommand {
@@ -16,6 +16,15 @@ pub struct TraySnapshot {
     pub city_name: String,
     pub date_line: String,
     pub headline: String,
+    /// Short text shown next to the tray icon on hosts that support
+    /// `XAyatanaLabel` (e.g. the GNOME AppIndicator extension).
+    pub label: String,
+    pub label_guide: String,
+    pub rtl: bool,
+    pub action_refresh: String,
+    pub action_settings: String,
+    pub action_show: String,
+    pub action_quit: String,
     pub prayer_lines: Vec<String>,
     pub next_line: String,
     pub countdown: String,
@@ -66,6 +75,14 @@ impl SalahTray {
         }
         .into()
     }
+
+    fn action_label(&self, value: &str, fallback: &str) -> String {
+        if value.is_empty() {
+            fallback.to_string()
+        } else {
+            value.to_string()
+        }
+    }
 }
 
 impl ksni::Tray for SalahTray {
@@ -85,13 +102,64 @@ impl ksni::Tray for SalahTray {
         format!("🕌 Salah Times - {city}")
     }
 
+    fn text_direction(&self) -> TextDirection {
+        if self.snapshot.rtl {
+            TextDirection::RightToLeft
+        } else {
+            TextDirection::LeftToRight
+        }
+    }
+
     fn icon_name(&self) -> String {
-        "appointment-soon".to_string()
+        "salah-times".to_string()
+    }
+
+    fn icon_pixmap(&self) -> Vec<Icon> {
+        vec![
+            Icon {
+                width: 16,
+                height: 16,
+                data: include_bytes!("../assets/tray-icon-16.argb").to_vec(),
+            },
+            Icon {
+                width: 22,
+                height: 22,
+                data: include_bytes!("../assets/tray-icon-22.argb").to_vec(),
+            },
+            Icon {
+                width: 24,
+                height: 24,
+                data: include_bytes!("../assets/tray-icon-24.argb").to_vec(),
+            },
+            Icon {
+                width: 32,
+                height: 32,
+                data: include_bytes!("../assets/tray-icon-32.argb").to_vec(),
+            },
+            Icon {
+                width: 48,
+                height: 48,
+                data: include_bytes!("../assets/tray-icon-48.argb").to_vec(),
+            },
+            Icon {
+                width: 64,
+                height: 64,
+                data: include_bytes!("../assets/tray-icon-64.argb").to_vec(),
+            },
+        ]
+    }
+
+    fn x_ayatana_label(&self) -> String {
+        self.snapshot.label.clone()
+    }
+
+    fn x_ayatana_label_guide(&self) -> String {
+        self.snapshot.label_guide.clone()
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            icon_name: "appointment-soon".to_string(),
+            icon_name: "salah-times".to_string(),
             title: self.title(),
             description: self.snapshot.tooltip.clone(),
             ..Default::default()
@@ -136,15 +204,15 @@ impl ksni::Tray for SalahTray {
             items.push(self.disabled_item(&self.snapshot.iqama_line));
         }
         items.push(MenuItem::Separator);
-        items.push(self.action_item("↻ Refresh", "view-refresh", TrayCommand::Refresh));
-        items.push(self.action_item(
-            "⚙ Settings",
-            "preferences-system",
-            TrayCommand::ShowSettings,
-        ));
-        items.push(self.action_item("🪟 Show Main Window", "window-new", TrayCommand::Show));
+        let refresh = self.action_label(&self.snapshot.action_refresh, "↻ Refresh");
+        let settings = self.action_label(&self.snapshot.action_settings, "⚙ Settings");
+        let show = self.action_label(&self.snapshot.action_show, "Show Main Window");
+        let quit = self.action_label(&self.snapshot.action_quit, "Quit");
+        items.push(self.action_item(&refresh, "view-refresh", TrayCommand::Refresh));
+        items.push(self.action_item(&settings, "preferences-system", TrayCommand::ShowSettings));
+        items.push(self.action_item(&show, "window-new", TrayCommand::Show));
         items.push(MenuItem::Separator);
-        items.push(self.action_item("❌ Quit", "application-exit", TrayCommand::Quit));
+        items.push(self.action_item(&quit, "application-exit", TrayCommand::Quit));
         items
     }
 }
