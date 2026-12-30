@@ -32,6 +32,6 @@ modules:
       - install -Dm644 LICENSES/Apache-2.0.txt /app/share/licenses/io.github.Elouahabi_Naoufal.fetch_salah_time_rust/Apache-2.0.txt
     sources:
       - type: archive
-        url: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/archive/refs/tags/v0.1.5.tar.gz
-        sha256: 7cba9464e1a2a42b58a112b3e5309d9cacb612ad7afc999f9482c34cd8ac9ea8
+        url: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/archive/refs/tags/v0.1.6.tar.gz
+        sha256: 4468fab2a1d48fd1d9fbbd19be325a065b7542acf03e76144514dee2d20f74c8
       - cargo-sources.json
