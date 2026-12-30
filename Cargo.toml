@@ -8,6 +8,7 @@ chrono = "0.4.46"
 dirs = "7.0.0"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 ksni = { version = "0.4.0", default-features = false, features = ["blocking", "tokio", "ayatana"] }
+notify-rust = "4.19.1"
 regex = "1.13.2"
 reqwest = { version = "0.13.6", default-features = false, features = ["blocking", "rustls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }

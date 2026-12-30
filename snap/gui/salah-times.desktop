@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Salah Times
+Comment=Modern prayer times app with tray support
+Exec=salah-times
+Icon=${SNAP}/meta/gui/salah-times.png
+Terminal=false
+Type=Application
+Categories=Utility;
+Keywords=prayer;islam;salah;times;ramadan;
+StartupNotify=true

@@ -1,0 +1,40 @@
+app-id: io.github.Elouahabi_Naoufal.SalahTimes
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: SalahTimes
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/salah-times/cargo
+modules:
+  - name: salah-times
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --offline --locked
+      - install -Dm755 target/release/fetch_salah_time /app/bin/SalahTimes
+      - install -Dm644 flatpak/io.github.Elouahabi_Naoufal.SalahTimes.desktop /app/share/applications/io.github.Elouahabi_Naoufal.SalahTimes.desktop
+      - install -Dm644 assets/salah-times.svg /app/share/icons/hicolor/scalable/apps/io.github.Elouahabi_Naoufal.SalahTimes.svg
+      - install -Dm644 flatpak/io.github.Elouahabi_Naoufal.SalahTimes.metainfo.xml /app/share/metainfo/io.github.Elouahabi_Naoufal.SalahTimes.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/io.github.Elouahabi_Naoufal.SalahTimes/LICENSE
+      - install -Dm644 LICENSES/OFL.txt /app/share/licenses/io.github.Elouahabi_Naoufal.SalahTimes/OFL.txt
+      - install -Dm644 LICENSES/Apache-2.0.txt /app/share/licenses/io.github.Elouahabi_Naoufal.SalahTimes/Apache-2.0.txt
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - dist
+          - .git
+          - flatpak/build
+      - cargo-sources.json

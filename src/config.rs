@@ -6,6 +6,25 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 pub fn data_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("SALAH_TIMES_DATA_DIR")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
+    }
+    // Flatpak's sandbox home is read-only; XDG_DATA_HOME points to the
+    // app's persistent ~/.var/app/<id>/data directory.
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        if let Some(mut dir) = dirs::data_dir() {
+            dir.push("salah-times");
+            return dir;
+        }
+    }
+    // Strict snaps cannot write to hidden folders in the real home directory.
+    if let Ok(common) = std::env::var("SNAP_USER_COMMON")
+        && !common.trim().is_empty()
+    {
+        return PathBuf::from(common).join(".salah_times");
+    }
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".salah_times")

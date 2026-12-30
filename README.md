@@ -45,6 +45,16 @@ The repository includes `assets/salah-times.svg` (the same icon as the classic S
 
 The script builds the release binary, creates the AppDir with the same icon/desktop metadata, and packages a portable AppImage using `appimagetool` (or `appimagetool-x86_64.AppImage` if present).
 
+### Flatpak & Snap
+
+```bash
+# Flatpak (local test build; requires flatpak-builder + org.freedesktop.Sdk.Extension.rust-stable//25.08)
+flatpak-builder --user --install --force-clean flatpak/build flatpak/io.github.Elouahabi_Naoufal.SalahTimes.yml
+
+# Snap (Ubuntu 24.04 or snapcraft managed environment)
+snapcraft pack --destructive-mode
+```
+
 ## Configuration & Data
 
 All runtime data lives alongside the original Python app's files:
@@ -74,6 +84,9 @@ All runtime data lives alongside the original Python app's files:
 - `src/types.rs` — prayer time model and time parsing helpers
 - `assets/` — bundled Noto Sans/Noto Arabic/Noto Kufi Arabic fonts, Material Symbols subset, and AppImage icon
 - `build_appimage.sh` — release + AppImage packaging script
+- `flatpak/` — Flathub manifest, AppStream metadata, desktop entry and generated `cargo-sources.json`
+- `snapcraft.yaml` + `snap/gui/` — Snap package definition, desktop entry and icon
+- `LICENSE`, `LICENSES/` — MIT app license plus bundled Noto (OFL) and Material Symbols (Apache-2.0) licenses
 
 ## Notes
 

@@ -7,3 +7,12 @@ SalahTimes-Setup.exe
 
 /target
 dist/
+
+# Packaging build artifacts
+.flatpak-builder/
+flatpak/build/
+flatpak/repo/
+parts/
+stage/
+prime/
+*.snap

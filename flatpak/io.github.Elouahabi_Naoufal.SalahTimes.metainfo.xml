@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Elouahabi_Naoufal.SalahTimes</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Salah Times</name>
+  <summary>Prayer times companion with tray support</summary>
+  <developer id="io.github.elouahabi-naoufal">
+    <name>Elouahabi Naoufal</name>
+  </developer>
+  <description>
+    <p>Salah Times is a calm, modern everyday companion for prayer times, built to work offline-first on Linux desktops with a native tray experience.</p>
+    <ul>
+      <li>Live dashboard with next-prayer countdown, progress, Iqama reminder and Hijri date.</li>
+      <li>Offline-first SQLite cache covering hundreds of cities and full monthly schedules.</li>
+      <li>Monthly calendar, weekly schedule and multi-city timezone comparison.</li>
+      <li>English, Arabic and French interface with proper Arabic bidi typography.</li>
+      <li>Per-prayer Iqama delays, desktop notifications, sound reminders and snooze.</li>
+      <li>Telegram-style tray support: closing the window keeps the tray and background reminders running; clicking the desktop entry reopens the window.</li>
+      <li>Light and dark themes with a responsive, collapsible sidebar layout.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Elouahabi_Naoufal.SalahTimes.desktop</launchable>
+  <url type="homepage">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust</url>
+  <url type="bugtracker">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues</url>
+  <url type="vcs-browser">https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-en.png</image>
+      <caption>Today dashboard with next prayer countdown and Iqama times</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-ar.png</image>
+      <caption>Arabic interface with full right-to-left layout support</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/sidebar-collapsed.png</image>
+      <caption>Collapsible sidebar and responsive layout</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-30">
+      <description>
+        <p>Initial release with offline prayer times, tray support, notifications, Iqama settings and multilingual UI.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>prayer</keyword>
+    <keyword>salah</keyword>
+    <keyword>islam</keyword>
+    <keyword>times</keyword>
+    <keyword>ramadan</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">540</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+</component>

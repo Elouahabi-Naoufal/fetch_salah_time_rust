@@ -3,14 +3,24 @@ use std::process::{Command, Stdio};
 use crate::translations::tr_prayer;
 
 fn play_sound() {
-    let candidates = [
-        "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
-        "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga",
+    let mut candidates = vec![
+        "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga".to_string(),
+        "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga".to_string(),
     ];
+    if let Ok(snap) = std::env::var("SNAP") {
+        candidates.insert(
+            0,
+            format!("{snap}/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"),
+        );
+        candidates.insert(
+            1,
+            format!("{snap}/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"),
+        );
+    }
     for path in candidates {
-        if std::path::Path::new(path).exists() {
+        if std::path::Path::new(&path).exists() {
             let _ = Command::new("paplay")
-                .arg(path)
+                .arg(&path)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
@@ -21,17 +31,13 @@ fn play_sound() {
 }
 
 fn send_notify(title: &str, body: &str) {
-    let _ = Command::new("notify-send")
-        .args([
-            title,
-            body,
-            "--urgency=critical",
-            "--expire-time=0",
-            "--icon=appointment-soon",
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    let _ = notify_rust::Notification::new()
+        .summary(title)
+        .body(body)
+        .urgency(notify_rust::Urgency::Critical)
+        .timeout(notify_rust::Timeout::Never)
+        .icon("salah-times")
+        .show();
 }
 
 pub fn send_prayer_notification(

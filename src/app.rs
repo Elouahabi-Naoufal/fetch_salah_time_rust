@@ -168,7 +168,15 @@ impl SalahApp {
         let (tx, rx) = channel();
         let (tray_tx, tray_rx) = channel();
         let tray = SalahTray::new(tray_tx);
-        let tray_handle = tray.assume_sni_available(true).spawn().ok();
+        let tray_handle = if std::env::var_os("FLATPAK_ID").is_some() {
+            // Flatpak's sandbox cannot own org.kde.StatusNotifierItem-* names.
+            tray.assume_sni_available(true)
+                .disable_dbus_name(true)
+                .spawn()
+                .ok()
+        } else {
+            tray.assume_sni_available(true).spawn().ok()
+        };
 
         let mut app = Self {
             welcome_picker: CityPicker::new(&settings.city),

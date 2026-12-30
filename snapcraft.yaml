@@ -1,0 +1,74 @@
+name: salah-times
+title: Salah Times
+base: core24
+version: '0.1.0'
+summary: Prayer times companion with tray support
+contact: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
+issues: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust/issues
+source-code: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust
+website: https://github.com/Elouahabi-Naoufal/fetch_salah_time_rust
+license: MIT
+description: |
+  Salah Times is a calm, modern everyday companion for prayer times on Linux.
+
+  * Live dashboard with next-prayer countdown, progress, Iqama reminder and Hijri date.
+  * Offline-first SQLite cache covering hundreds of cities and monthly schedules.
+  * Monthly calendar, weekly schedule and multi-city timezone comparison.
+  * English, Arabic and French interface with proper Arabic bidi typography.
+  * Per-prayer Iqama delays, desktop notifications, sound reminders and snooze.
+  * Telegram-style tray support: closing the window keeps the tray and background
+    reminders running; clicking the desktop entry reopens the window.
+  * Light and dark themes with a responsive, collapsible sidebar layout.
+
+icon: snap/gui/salah-times.png
+grade: stable
+confinement: strict
+
+parts:
+  salah-times:
+    plugin: rust
+    source: .
+    build-packages:
+      - build-essential
+      - pkg-config
+    stage-packages:
+      - libgl1
+      - libegl1
+      - libx11-6
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libwayland-egl1
+      - libwayland-cursor0
+      - libxcb1
+      - libxcb-xkb1
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - libxinerama1
+      - libxfixes3
+      - libxrender1
+      - xkb-data
+      - pulseaudio-utils
+      - sound-theme-freedesktop
+    override-build: |
+      craftctl default
+      install -Dm755 "$CRAFT_PART_INSTALL/bin/fetch_salah_time" "$CRAFT_PART_INSTALL/bin/SalahTimes"
+      install -Dm644 "$CRAFT_PROJECT_DIR/assets/salah-times.svg" "$CRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/salah-times.svg"
+      install -Dm644 "$CRAFT_PROJECT_DIR/LICENSE" "$CRAFT_PART_INSTALL/share/doc/salah-times/LICENSE"
+
+apps:
+  salah-times:
+    command: bin/SalahTimes
+    environment:
+      XKB_CONFIG_ROOT: $SNAP/usr/share/X11/xkb
+    common-id: io.github.Elouahabi_Naoufal.SalahTimes
+    plugs:
+      - network
+      - desktop
+      - desktop-legacy
+      - opengl
+      - wayland
+      - x11
+      - gsettings
+      - unity7
+      - audio-playback

@@ -142,12 +142,13 @@ fn main() -> eframe::Result {
             width: 64,
             height: 64,
         };
+        let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "salah-times".to_string());
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title("Salah Times")
                 .with_inner_size([1120.0, 800.0])
                 .with_min_inner_size([540.0, 500.0])
-                .with_app_id("salah-times")
+                .with_app_id(app_id)
                 .with_icon(icon),
             ..Default::default()
         };
