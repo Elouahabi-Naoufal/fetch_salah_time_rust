@@ -27,31 +27,55 @@
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-en.png</image>
-      <caption>Today dashboard with next prayer countdown and Iqama times</caption>
+      <caption>English dashboard with next prayer countdown and Iqama times</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-ar.png</image>
-      <caption>Arabic interface with full right-to-left layout support</caption>
+      <caption>Arabic dashboard with right-to-left layout support</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-en-dark.png</image>
+      <caption>English dark theme dashboard</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-ar-dark.png</image>
+      <caption>Arabic dark theme dashboard</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/monthly-en.png</image>
+      <caption>English monthly calendar</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/monthly-ar.png</image>
+      <caption>Arabic monthly calendar</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/weekly-en.png</image>
+      <caption>English weekly schedule</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/weekly-ar.png</image>
+      <caption>Arabic weekly schedule</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/world-en.png</image>
+      <caption>English multi-city prayer time comparison</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/world-ar.png</image>
+      <caption>Arabic multi-city prayer time comparison</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/settings-en.png</image>
+      <caption>English language, city, Iqama and notification settings</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/settings-ar.png</image>
+      <caption>Arabic language, city, Iqama and notification settings</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/sidebar-collapsed.png</image>
       <caption>Collapsible sidebar and responsive layout</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/today-en-dark.png</image>
-      <caption>Dark theme dashboard</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/weekly-en.png</image>
-      <caption>Weekly prayer schedule</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/world-en.png</image>
-      <caption>Multi-city prayer time comparison</caption>
-    </screenshot>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/Elouahabi-Naoufal/fetch_salah_time_rust/main/screenshots/settings-en.png</image>
-      <caption>Language, city, Iqama and notification settings</caption>
     </screenshot>
   </screenshots>
   <releases>

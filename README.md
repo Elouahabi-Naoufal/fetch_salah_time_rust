@@ -21,17 +21,31 @@ A native Rust port of the PyQt5 **fetch_salah_time** desktop application for pra
 
 ## Screenshots
 
-| Today (light) | Today (dark) |
+| Today (English, light) | Today (English, dark) |
 | --- | --- |
-| ![Today light](screenshots/today-en.png) | ![Today dark](screenshots/today-en-dark.png) |
+| ![Today English light](screenshots/today-en.png) | ![Today English dark](screenshots/today-en-dark.png) |
 
-| Weekly schedule | Multi-city comparison |
+| Today (Arabic, light) | Today (Arabic, dark) |
 | --- | --- |
-| ![Weekly schedule](screenshots/weekly-en.png) | ![Multi-city comparison](screenshots/world-en.png) |
+| ![Today Arabic light](screenshots/today-ar.png) | ![Today Arabic dark](screenshots/today-ar-dark.png) |
 
-| Settings | Arabic dashboard |
+| Monthly calendar (English) | Monthly calendar (Arabic) |
 | --- | --- |
-| ![Settings](screenshots/settings-en.png) | ![Arabic dashboard](screenshots/today-ar.png) |
+| ![Monthly English](screenshots/monthly-en.png) | ![Monthly Arabic](screenshots/monthly-ar.png) |
+
+| Weekly schedule (English) | Weekly schedule (Arabic) |
+| --- | --- |
+| ![Weekly English](screenshots/weekly-en.png) | ![Weekly Arabic](screenshots/weekly-ar.png) |
+
+| Multi-city times (English) | Multi-city times (Arabic) |
+| --- | --- |
+| ![World English](screenshots/world-en.png) | ![World Arabic](screenshots/world-ar.png) |
+
+| Settings (English) | Settings (Arabic) |
+| --- | --- |
+| ![Settings English](screenshots/settings-en.png) | ![Settings Arabic](screenshots/settings-ar.png) |
+
+![Collapsed sidebar](screenshots/sidebar-collapsed.png)
 
 ## Build & Run
 
