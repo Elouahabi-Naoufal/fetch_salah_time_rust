@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -143,12 +145,14 @@ pub struct SalahApp {
     last_day: String,
     tray_handle: Option<TrayHandle<SalahTray>>,
     tray_rx: Receiver<TrayCommand>,
+    ipc_rx: Receiver<()>,
     last_tray_update: Instant,
     quitting: bool,
+    show_requested: bool,
 }
 
 impl SalahApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, ipc_rx: Receiver<()>) -> Self {
         let ctx = &cc.egui_ctx;
         design::setup_fonts(ctx);
 
@@ -201,8 +205,10 @@ impl SalahApp {
             last_day: Local::now().format("%d/%m/%Y").to_string(),
             tray_handle,
             tray_rx,
+            ipc_rx,
             last_tray_update: Instant::now(),
             quitting: false,
+            show_requested: false,
         };
         app.load_prayer_times(ctx);
         app.fetch_hijri();
@@ -657,12 +663,44 @@ impl SalahApp {
         }
     }
 
-    fn handle_tray_commands(&mut self, ctx: &egui::Context) {
+    pub fn prepare_window(&self, ctx: &egui::Context) {
+        design::setup_fonts(ctx);
+        design::apply_style(ctx, &self.pal);
+    }
+
+    pub fn is_quitting(&self) -> bool {
+        self.quitting
+    }
+
+    pub fn take_show_request(&mut self) -> bool {
+        let requested = self.show_requested;
+        self.show_requested = false;
+        requested
+    }
+
+    pub fn hidden_tick(&mut self, ctx: &egui::Context) {
+        self.tick(ctx, false);
+    }
+
+    fn request_window_show(&mut self, ctx: &egui::Context, window_open: bool) {
+        self.show_requested = true;
+        if window_open {
+            // Recreate the window from the persistent app state on the next
+            // loop iteration. This brings it to the front and restores it
+            // reliably on every backend (including Wayland where focus/show
+            // commands are not available through winit).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn handle_tray_commands(&mut self, ctx: &egui::Context, window_open: bool) {
+        while self.ipc_rx.try_recv().is_ok() {
+            self.request_window_show(ctx, window_open);
+        }
         while let Ok(cmd) = self.tray_rx.try_recv() {
             match cmd {
                 TrayCommand::Show => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.request_window_show(ctx, window_open);
                 }
                 TrayCommand::ShowSettings => {
                     if self.settings_state.is_none() {
@@ -673,8 +711,7 @@ impl SalahApp {
                         ));
                     }
                     self.show_settings = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.request_window_show(ctx, window_open);
                 }
                 TrayCommand::Refresh => {
                     self.loading = false;
@@ -682,7 +719,9 @@ impl SalahApp {
                 }
                 TrayCommand::Quit => {
                     self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    if window_open {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 }
             }
         }
@@ -2153,16 +2192,16 @@ impl SalahApp {
     }
 }
 
-impl eframe::App for SalahApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-
+impl SalahApp {
+    /// Background work shared by the open window and the tray-only mode:
+    /// timers, background workers, tray/IPC commands, notifications and updates.
+    fn tick(&mut self, ctx: &egui::Context, window_open: bool) {
         // Day rollover
         let today_full = Local::now().format("%d/%m/%Y").to_string();
         if today_full != self.last_day {
             self.last_day = today_full;
             self.loading = false;
-            self.load_prayer_times(&ctx);
+            self.load_prayer_times(ctx);
             self.hijri_loading = false;
             self.fetch_hijri();
         }
@@ -2171,16 +2210,56 @@ impl eframe::App for SalahApp {
             self.fetch_hijri();
         }
 
-        self.handle_worker_messages(&ctx);
-        self.handle_tray_commands(&ctx);
-        self.check_notifications();
+        if window_open
+            && ctx.input(|i| i.viewport().close_requested())
+            && self.tray_handle.is_none()
+        {
+            // No tray host available: closing the window exits the app normally.
+            self.quitting = true;
+        }
 
-        self.draw_sidebar(ui, &ctx);
-        self.draw_main(ui, &ctx);
-        self.draw_modals(&ctx);
+        self.handle_worker_messages(ctx);
+        self.handle_tray_commands(ctx, window_open);
+        self.check_notifications();
         self.update_tray();
 
-        ctx.request_repaint_after(Duration::from_millis(250));
+        if window_open {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    fn window_tick(&mut self, ctx: &egui::Context) {
+        self.tick(ctx, true);
+    }
+
+    fn draw_window(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.draw_sidebar(ui, ctx);
+        self.draw_main(ui, ctx);
+        self.draw_modals(ctx);
+    }
+}
+
+/// Thin eframe shell around the persistent `SalahApp` state.
+///
+/// Closing the window destroys the native window (which works on every
+/// backend, including Wayland) while the app state, tray icon and IPC listener
+/// stay alive; a new window is created from the same state on demand.
+pub struct AppShell {
+    pub core: Rc<RefCell<Option<SalahApp>>>,
+}
+
+impl eframe::App for AppShell {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(app) = self.core.borrow_mut().as_mut() {
+            app.window_tick(ctx);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if let Some(app) = self.core.borrow_mut().as_mut() {
+            app.draw_window(ui, &ctx);
+        }
     }
 }
 

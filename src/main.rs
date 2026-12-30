@@ -10,13 +10,75 @@ mod tray;
 mod types;
 mod views;
 
+use std::cell::RefCell;
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+use std::time::Duration;
 
 use eframe::egui;
 
 fn lock_file_path() -> PathBuf {
     config::data_dir().join("app.lock")
+}
+
+fn ipc_socket_path() -> PathBuf {
+    config::data_dir().join("app.sock")
+}
+
+/// Ask an already running instance to show/focus its window. Returns true if
+/// an existing instance answered on the IPC socket.
+fn signal_existing_instance() -> bool {
+    let path = ipc_socket_path();
+    let Ok(mut stream) = UnixStream::connect(&path) else {
+        return false;
+    };
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    if stream.write_all(b"show\n").is_err() {
+        return false;
+    }
+    let mut reply = [0u8; 16];
+    let _ = stream.read(&mut reply);
+    true
+}
+
+fn retry_signal_existing_instance() -> bool {
+    for _ in 0..40 {
+        if signal_existing_instance() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+fn bind_ipc_listener() -> Option<UnixListener> {
+    let path = ipc_socket_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::remove_file(&path);
+    UnixListener::bind(&path).ok()
+}
+
+fn spawn_ipc_listener(listener: UnixListener, show_tx: Sender<()>) {
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut buf = [0u8; 64];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"ok\n");
+            let _ = show_tx.send(());
+        }
+    });
 }
 
 fn acquire_lock() -> bool {
@@ -40,37 +102,142 @@ fn release_lock() {
 }
 
 fn main() -> eframe::Result {
+    // Telegram-style single instance: if another copy is already running
+    // (even with its window hidden in the tray), just ask it to show up.
+    if signal_existing_instance() {
+        return Ok(());
+    }
     if !acquire_lock() {
+        // Another instance owns the lock but may still be starting up.
+        if retry_signal_existing_instance() {
+            return Ok(());
+        }
         println!("Another instance is already running");
         return Ok(());
     }
 
-    let icon = egui::IconData {
-        rgba: include_bytes!("../assets/app-icon-64.rgba").to_vec(),
-        width: 64,
-        height: 64,
-    };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Salah Times")
-            .with_inner_size([1120.0, 800.0])
-            .with_min_inner_size([540.0, 500.0])
-            .with_app_id("salah-times")
-            .with_icon(icon),
-        ..Default::default()
-    };
+    let ipc_listener = bind_ipc_listener();
+    let (ipc_tx, ipc_rx) = mpsc::channel::<()>();
+    if let Some(listener) = ipc_listener {
+        spawn_ipc_listener(listener, ipc_tx);
+    }
 
     struct LockGuard;
     impl Drop for LockGuard {
         fn drop(&mut self) {
             release_lock();
+            let _ = fs::remove_file(ipc_socket_path());
         }
     }
     let _lock_guard = LockGuard;
 
-    eframe::run_native(
-        "Salah Times",
-        options,
-        Box::new(|cc| Ok(Box::new(app::SalahApp::new(cc)))),
-    )
+    let core: Rc<RefCell<Option<app::SalahApp>>> = Rc::new(RefCell::new(None));
+    let background_ctx = egui::Context::default();
+    let mut pending_ipc = Some(ipc_rx);
+    let mut first_run = true;
+
+    loop {
+        let icon = egui::IconData {
+            rgba: include_bytes!("../assets/app-icon-64.rgba").to_vec(),
+            width: 64,
+            height: 64,
+        };
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Salah Times")
+                .with_inner_size([1120.0, 800.0])
+                .with_min_inner_size([540.0, 500.0])
+                .with_app_id("salah-times")
+                .with_icon(icon),
+            ..Default::default()
+        };
+
+        let core_for_creator = core.clone();
+        let ipc_for_creator = if first_run { pending_ipc.take() } else { None };
+        first_run = false;
+
+        let result = eframe::run_native(
+            "Salah Times",
+            options,
+            Box::new(move |cc| {
+                let mut slot = core_for_creator.borrow_mut();
+                if slot.is_none() {
+                    let rx = ipc_for_creator.expect("IPC receiver for first window");
+                    *slot = Some(app::SalahApp::new(cc, rx));
+                } else if let Some(existing) = slot.as_ref() {
+                    existing.prepare_window(&cc.egui_ctx);
+                }
+                drop(slot);
+                Ok(Box::new(app::AppShell {
+                    core: core_for_creator.clone(),
+                }))
+            }),
+        );
+
+        if let Err(err) = result {
+            eprintln!("Window error: {err}");
+            break;
+        }
+
+        // Window closed. If Quit was chosen we exit; otherwise keep the tray
+        // and background work running until Show or Quit arrives.
+        let mut exit_app = false;
+        let mut reopen_now = false;
+        {
+            let mut slot = core.borrow_mut();
+            let Some(app) = slot.as_mut() else {
+                break;
+            };
+            if app.is_quitting() {
+                exit_app = true;
+            } else if app.take_show_request() {
+                reopen_now = true;
+            }
+        }
+        if exit_app {
+            break;
+        }
+        if reopen_now {
+            continue;
+        }
+
+        let mut reopen = false;
+        loop {
+            let outcome = {
+                let mut slot = core.borrow_mut();
+                match slot.as_mut() {
+                    Some(app) => {
+                        app.hidden_tick(&background_ctx);
+                        let quitting = app.is_quitting();
+                        let show = !quitting && app.take_show_request();
+                        Some((quitting, show))
+                    }
+                    None => None,
+                }
+            };
+            let Some((quitting, show)) = outcome else {
+                exit_app = true;
+                break;
+            };
+            if quitting {
+                exit_app = true;
+                break;
+            }
+            if show {
+                reopen = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+        if exit_app {
+            break;
+        }
+        if !reopen {
+            break;
+        }
+    }
+
+    // Drop the persistent app state so the tray service shuts down cleanly.
+    drop(core.borrow_mut().take());
+    Ok(())
 }
