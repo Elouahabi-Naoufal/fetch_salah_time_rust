@@ -19,6 +19,20 @@ A native Rust port of the PyQt5 **fetch_salah_time** desktop application for pra
 - **Smart system tray** — StatusNotifierItem tray (`ksni`) with an embedded app icon, a live panel label next to the icon (via `XAyatanaLabel`, supported by the GNOME AppIndicator extension) and fully localized menu/tooltips. The label shows the next prayer and time left (e.g. `Fajr · 02:15:00`); while the Adhan has been called but the Iqama has not arrived yet, it shows the current prayer's Iqama time and countdown instead (`Maghrib · Iqama 17:33 · 00:05:12`); once Iqama has passed it returns to the next prayer.
 - **Single-instance lock + IPC** — `~/.salah_times/app.lock` and `~/.salah_times/app.sock` prevent multiple running copies and let a new launch reopen the existing background instance.
 
+## Screenshots
+
+| Today (light) | Today (dark) |
+| --- | --- |
+| ![Today light](screenshots/today-en.png) | ![Today dark](screenshots/today-en-dark.png) |
+
+| Weekly schedule | Multi-city comparison |
+| --- | --- |
+| ![Weekly schedule](screenshots/weekly-en.png) | ![Multi-city comparison](screenshots/world-en.png) |
+
+| Settings | Arabic dashboard |
+| --- | --- |
+| ![Settings](screenshots/settings-en.png) | ![Arabic dashboard](screenshots/today-ar.png) |
+
 ## Build & Run
 
 Requirements: Rust toolchain (edition 2024, `rustc` 1.89+), Linux desktop with OpenGL and a system tray/StatusNotifierItem host. SQLite is bundled via `rusqlite`, and TLS via `rustls`; no system SQLite/OpenSSL dev packages are required.
