@@ -388,7 +388,6 @@ pub struct SettingsOutcome {
     pub language: String,
     pub iqama: HashMap<String, i64>,
     pub notifications: NotificationSettings,
-    pub mini_bar: bool,
 }
 
 pub enum SettingsAction {
@@ -404,7 +403,6 @@ pub struct SettingsState {
     pub tab: usize,
     pub iqama: HashMap<String, i64>,
     pub notifications: NotificationSettings,
-    pub mini_bar: bool,
     pub status: Option<String>,
     pub tray_status: TrayStatus,
 }
@@ -422,7 +420,6 @@ impl SettingsState {
             tab: 0,
             iqama: iqama.clone(),
             notifications: notifications.clone(),
-            mini_bar: settings.mini_bar,
             status: None,
             tray_status,
         }
@@ -641,18 +638,6 @@ fn settings_general_tab(ui: &mut Ui, pal: &Pal, state: &mut SettingsState) {
     ui.add_space(2.0);
     picker_ui(ui, &mut state.picker, &state.lang, pal, 212.0);
     ui.add_space(12.0);
-    settings_row(
-        ui,
-        pal,
-        &state.lang,
-        ic::TIMER,
-        &tr(&state.lang, "mini_bar_title"),
-        &tr(&state.lang, "mini_bar_desc"),
-        |ui| {
-            toggle_switch(ui, pal, "mini_bar_toggle", &mut state.mini_bar);
-        },
-    );
-    ui.add_space(8.0);
     section_label(ui, pal, &state.lang, &tr(&state.lang, "tray_status"));
     ui.add_space(2.0);
     tray_status_card(ui, pal, &state.lang, &state.tray_status);
@@ -1044,7 +1029,6 @@ pub fn show_settings_modal(
                                     language: state.lang.clone(),
                                     iqama: state.iqama.clone(),
                                     notifications: state.notifications.clone(),
-                                    mini_bar: state.mini_bar,
                                 });
                             }
                             ui.add_space(2.0);

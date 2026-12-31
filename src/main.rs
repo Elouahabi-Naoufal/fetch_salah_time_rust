@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
@@ -132,33 +132,54 @@ fn prepare_display_environment() {
     }
 }
 
-/// Small always-on-top countdown bar shown while the main window is hidden.
-struct MiniShell {
-    core: Rc<RefCell<Option<app::SalahApp>>>,
-    icon: egui::TextureHandle,
-}
+/// Whether the desktop session's D-Bus connection is still reachable.
+/// Desktop environments use the same session bus; when the user logs out or
+/// the session ends, the bus goes away. The tray-only process uses this
+/// standard signal to exit instead of lingering until the next login.
+fn session_bus_is_alive() -> bool {
+    let Some(address) = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        .ok()
+        .filter(|value| !value.is_empty())
+    else {
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+            return UnixStream::connect(PathBuf::from(runtime).join("bus")).is_ok();
+        }
+        return true;
+    };
 
-impl eframe::App for MiniShell {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let close = match self.core.borrow_mut().as_mut() {
-            Some(app) => {
-                app.hidden_tick(ctx);
-                app.wants_window()
-            }
-            None => true,
+    let mut checked = false;
+    for entry in address.split(';') {
+        let Some(rest) = entry.trim().strip_prefix("unix:") else {
+            continue;
         };
-        if close {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        for pair in rest.split(',') {
+            if let Some(path) = pair.strip_prefix("path=") {
+                if path.is_empty() {
+                    continue;
+                }
+                checked = true;
+                if UnixStream::connect(PathBuf::from(path)).is_ok() {
+                    return true;
+                }
+            } else if let Some(name) = pair.strip_prefix("abstract=") {
+                if name.is_empty() {
+                    continue;
+                }
+                checked = true;
+                #[cfg(target_os = "linux")]
+                {
+                    use std::os::linux::net::SocketAddrExt;
+                    use std::os::unix::net::SocketAddr;
+                    if let Ok(addr) = SocketAddr::from_abstract_name(name.as_bytes()) {
+                        if UnixStream::connect_addr(&addr).is_ok() {
+                            return true;
+                        }
+                    }
+                }
+            }
         }
     }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        if let Some(app) = self.core.borrow_mut().as_mut() {
-            app.draw_mini_bar(ui, &ctx, &self.icon);
-        }
-        ctx.request_repaint_after(Duration::from_millis(250));
-    }
+    if checked { false } else { true }
 }
 
 fn main() -> eframe::Result {
@@ -270,82 +291,18 @@ fn main() -> eframe::Result {
             continue;
         }
 
-        let mini = {
-            let slot = core.borrow();
-            slot.as_ref().and_then(|app| {
-                app.mini_bar_enabled().then(|| {
-                    (
-                        app.mini_window_position(),
-                        app::SalahApp::mini_window_size(),
-                    )
-                })
-            })
-        };
-        if let Some((pos, size)) = mini {
-            let icon = egui::IconData {
-                rgba: include_bytes!("../assets/app-icon-64.rgba").to_vec(),
-                width: 64,
-                height: 64,
-            };
-            let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "salah-times".to_string());
-            let options = eframe::NativeOptions {
-                viewport: egui::ViewportBuilder::default()
-                    .with_title("Salah Times")
-                    .with_app_id(app_id)
-                    .with_icon(icon)
-                    .with_inner_size(size)
-                    .with_resizable(false)
-                    .with_decorations(false)
-                    .with_taskbar(false)
-                    .with_always_on_top()
-                    .with_position(egui::pos2(pos[0], pos[1])),
-                ..Default::default()
-            };
-            let core_for_creator = core.clone();
-            let result = eframe::run_native(
-                "Salah Times",
-                options,
-                Box::new(move |cc| {
-                    if let Some(existing) = core_for_creator.borrow().as_ref() {
-                        existing.prepare_window(&cc.egui_ctx);
-                    }
-                    let icon = cc.egui_ctx.load_texture(
-                        "mini-icon",
-                        egui::ColorImage::from_rgba_unmultiplied(
-                            [64, 64],
-                            include_bytes!("../assets/app-icon-64.rgba"),
-                        ),
-                        egui::TextureOptions::LINEAR,
-                    );
-                    Ok(Box::new(MiniShell {
-                        core: core_for_creator.clone(),
-                        icon,
-                    }))
-                }),
-            );
-            if let Err(err) = result {
-                eprintln!("Mini countdown window error: {err}");
-            }
-            let mut slot = core.borrow_mut();
-            let Some(app) = slot.as_mut() else {
-                break;
-            };
-            if app.is_quitting() {
-                exit_app = true;
-            } else if app.take_show_request() {
-                reopen_now = true;
-            }
-            drop(slot);
-            if exit_app {
-                break;
-            }
-            if reopen_now {
-                continue;
-            }
-        }
-
         let mut reopen = false;
+        let mut last_session_check = Instant::now();
         loop {
+            if last_session_check.elapsed() >= Duration::from_millis(750) {
+                last_session_check = Instant::now();
+                if !session_bus_is_alive() {
+                    // The user session ended (logout/shutdown); do not keep a
+                    // background process alive to be restored next login.
+                    exit_app = true;
+                    break;
+                }
+            }
             let outcome = {
                 let mut slot = core.borrow_mut();
                 match slot.as_mut() {
